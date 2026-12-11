@@ -4,7 +4,8 @@ The original plan was lost when the PC was reset. This file was rebuilt on 2026-
 pull requests (#1 to #70) and their "Known limits" and "Deferred" sections. It lives in the repo
 now, so it can't be lost the same way again.
 
-Anything marked **(guess)** wasn't recorded anywhere and needs a decision.
+Phase 12 is a proposal that follows how Phase 10 was done. The principles every feature follows are
+in `docs/PRINCIPLES.md`.
 
 ## Where things stand
 
@@ -28,23 +29,65 @@ Anything marked **(guess)** wasn't recorded anywhere and needs a decision.
 5. **Release 0.8.0** from a clean `main`: `npm run release -- "notes"`.
 6. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
 
-## Phase 11 part C: games (guess)
+## Phase 11 part C: games
 
-The PRs only say "Parts B (servers) and C (games) follow". This is a proposal that fits the rest of
-Phase 11, where every place opens as a folder:
+The PRs only said "Parts B (servers) and C (games) follow". On 2026-12-11 you confirmed it was
+roughly this, and that it should feel modern. It follows `docs/PRINCIPLES.md`: nothing is fetched
+from the internet, and Perli never changes a game's files behind its launcher's back.
 
-- **A "Games" section in the sidebar** listing installed games from each launcher, read from files
-  the launchers already keep, with nothing fetched from the internet:
-  - Steam: `libraryfolders.vdf` and each library's `appmanifest_*.acf`.
-  - Epic: `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
-  - GOG: `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`.
-  - Xbox and Microsoft Store: each drive's `.GamingRoot` and its `XboxGames` folder.
-  - Maybe: EA app, Ubisoft Connect, Battle.net.
-- **Each game opens its install folder**, with its size from Space and the launcher's icon or cover.
-- **Extras:** open the game's save folder and screenshots folder, play it through its launcher
-  (`steam://rungameid/<id>`), and show which games are biggest or haven't been played in a while.
+### Finding games
 
-Change this section to what you actually meant, then build from it.
+Read from files the launchers already keep on this PC:
+
+- **Steam:** `libraryfolders.vdf`, each library's `appmanifest_*.acf` (name, folder, size, last
+  played, update state) and covers from `appcache\librarycache`.
+- **Epic:** `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
+- **GOG:** `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`, and GOG Galaxy's local images when it's
+  there.
+- **Xbox and Microsoft Store:** each drive's `.GamingRoot` and `XboxGames` folder, with the logo from
+  the game's own package.
+- **Maybe later:** EA app, Ubisoft Connect, Battle.net.
+
+The "Games" section appears in the sidebar only when at least one launcher is found.
+
+### The Games place
+
+- **A cover wall.** Games open as a gallery of tall covers, from the launcher's own cache. A game
+  with no cover gets its exe's icon on an accent-tinted tile. The wall rises in once, when it opens
+  (stagger capped at 8), and then stays still.
+- **One hero.** Hovering a cover lifts it slightly. The details panel shows the picked game with its
+  cover large, and the panel's glass takes a faint tint from the cover's colours.
+- **Each game shows:** its launcher, its size (from the index or Space), its drive and when it was
+  last played. Sort and group by any of them, like any folder.
+- **Open shows the install folder**, as a normal folder with every Perli tool.
+
+### What you can do with a game
+
+- **Play** through its launcher: `steam://rungameid/<id>`,
+  `com.epicgames.launcher://apps/<name>?action=launch`, `goggalaxy://openGameView/<id>`, or the
+  Xbox app's own entry.
+- **Open its save folder.** Found from Steam Cloud's `userdata` paths and the usual places (Saved
+  Games, Documents\My Games, AppData\LocalLow) that match the game's name. Not shown when it can't
+  be found for sure.
+- **Open its screenshots:** Steam's `760\remote\<id>\screenshots`, and Xbox Game Bar captures.
+- **Back up its saves** to a folder of your choice, as a normal Perli copy job with Undo.
+- **Uninstall** through its launcher (`steam://uninstall/<id>` and the like). Perli never deletes a
+  game's folder itself.
+
+### Modern touches
+
+- **Live install and update bars.** A game the launcher is downloading shows a meter that rises from
+  where it was, read from the launcher's own files as they change.
+- **Games in Space.** A "Games" lens, or a games group on This PC: what each game takes per drive,
+  with the ones not played for six months marked. "Uninstall" is offered there, through the launcher.
+- **Palette words:** typing a game's name in the command palette finds it, with Play and Open folder.
+
+### Tests and checks
+
+- Rust tests over sample `libraryfolders.vdf`, `appmanifest`, Epic `.item` and `.GamingRoot` files.
+- Check set `p` builds a fake Steam and Epic library under the run's own folder, so it never touches
+  real games.
+- Hand tests on a PC with real Steam, Epic, GOG and Xbox games.
 
 ## Phase 12: open known limits (proposed)
 
