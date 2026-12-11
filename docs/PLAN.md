@@ -17,17 +17,17 @@ in `docs/PRINCIPLES.md`.
 
 ## Next, in order
 
-1. **Hand-test and merge #69.** Its hand tests are in the PR: an unlocked Android phone and an
-   iPhone, WSL distros, mounting an ISO and a VHD, and opening each library.
-2. **Retarget #70 to `main`, hand-test it, and merge it.** Its hand tests: SFTP with a password, a
-   key file and the OpenSSH agent; FTPS with session reuse; plain FTP on a NAS; WebDAV on Nextcloud
-   or a NAS (never run live yet); live changes on a server and on OneDrive.
-3. **Phase 11 part C: games.** See below. Stack it on #70, as the PRs said.
-4. **Check set `p`.** The Phase 11 real-app check runs once, at the end of the phase
+Hand testing happens once, at the very end, so nothing waits on it.
+
+1. **Phase 11 part C: games.** See below. Stack it on #70, as the PRs said.
+2. **Check set `p`.** The Phase 11 real-app check runs once, at the end of the phase
    (`scripts/checks/p.mjs` and `p-files.py`). It covers A, B and C. Add it to the table in
    `scripts/checks/README.md`.
-5. **Release 0.8.0** from a clean `main`: `npm run release -- "notes"`.
-6. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
+3. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
+4. **Hand tests, all at once.** The lists are in #69, #70 and each later PR: phones, WSL, disk
+   images, libraries, servers, live changes, games.
+5. **Merge in order** (#69, #70, part C, then Phase 12) and **release** from a clean `main` with
+   `npm run release -- "notes"`.
 
 ## Phase 11 part C: games
 
@@ -144,7 +144,7 @@ limits still open after Phase 10, Office and Phase 11.
 - **App registrations** for OneDrive, Dropbox and Google Drive. Until their client IDs are filled
   in, sign-in says "Perli isn't registered with … yet". The change feeds above also wait on these.
 - **Code signing** for the installer, so SmartScreen stops warning (see the README).
-- **Hand tests** for #69 and #70, which need real hardware: phones, WSL, servers.
+- **Hand tests** for everything, at the end. They need real hardware: phones, WSL, servers, games.
 
 ## What's done
 
