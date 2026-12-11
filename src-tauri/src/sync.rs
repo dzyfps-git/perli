@@ -243,21 +243,24 @@ struct Heard {
     last: Option<u64>,
 }
 
-// ponytail: a watch holds its folder open, so a source on a USB disk can't be ejected while
-// Perli runs; changes made while no Perli ran wait for the next one.
+/// A watch lets go of its folder when Windows asks to remove the drive, as an eject does, and ends.
 static HEARD: Mutex<Vec<Heard>> = Mutex::new(Vec::new());
 
 /// Whether a pair that runs on change has a change to run for: one heard at the minute's look
 /// before last, none since, so it has settled, and not run since by another window. The first
-/// look starts the watch.
+/// look starts the watch. A watch that starts for a pair that has run before may have missed
+/// changes, made while no Perli ran or while its drive was out, so it runs once too: a run with
+/// nothing to do does nothing.
 fn has_changed(all: &[Pair], pair: &Pair, now: u64) -> bool {
     let mut heard = HEARD.lock().unwrap_or_else(PoisonError::into_inner);
     // A watch goes with its pair.
-    heard.retain(|one| all.iter().any(|pair| pair.changed && pair.id == one.pair && pair.from == one.from));
+    // A watch whose drive went ends, and starts again once the drive is back.
+    heard.retain(|one| !one._watch.ended() && all.iter().any(|pair| pair.changed && pair.id == one.pair && pair.from == one.from));
     let Some(one) = heard.iter_mut().find(|one| one.pair == pair.id) else {
         let (sender, receiver) = mpsc::channel();
         if let Some(watch) = crate::index::Watch::start(pair.from.clone(), sender) {
-            heard.push(Heard { pair: pair.id.clone(), from: pair.from.clone(), _watch: watch, heard: receiver, last: None });
+            let last = (pair.ran > 0).then_some(now);
+            heard.push(Heard { pair: pair.id.clone(), from: pair.from.clone(), _watch: watch, heard: receiver, last });
         }
         return false;
     };
@@ -428,6 +431,20 @@ mod tests {
         assert!(!has_changed(std::slice::from_ref(&other), &other, 2000), "a pair gone takes its watch");
         assert!(HEARD.lock().unwrap().is_empty());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_watch_started_again_runs_once_for_what_it_missed() {
+        let _one = WATCHING.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = std::env::temp_dir().join(format!("perli-sync-missed-{}", std::process::id()));
+        fs::create_dir_all(&from).unwrap();
+        let pair = Pair { id: "missed".into(), from: from.clone(), to: "D:\\to".into(), mirror: false, skip: String::new(), every: 0, changed: true, ran: 5 };
+        let all = [pair.clone()];
+        assert!(!has_changed(&all, &pair, 10), "the first look starts the watch");
+        assert!(has_changed(&all, &pair, 11), "it ran before, so what changed while no watch was on runs");
+        assert!(!has_changed(&all, &pair, 12), "once");
+        HEARD.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let _ = fs::remove_dir_all(&from);
     }
 
     #[test]

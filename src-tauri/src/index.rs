@@ -22,7 +22,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use windows::core::HSTRING;
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_EVENT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, RegisterClassW, RegisterDeviceNotificationW,
+    UnregisterDeviceNotification, DBT_DEVICEQUERYREMOVE, DBT_DEVICEREMOVECOMPLETE, DBT_DEVICEREMOVEPENDING, DBT_DEVTYP_HANDLE, DEVICE_NOTIFY_WINDOW_HANDLE,
+    DEV_BROADCAST_HANDLE, HDEVNOTIFY, HWND_MESSAGE, MSG, PM_REMOVE, QS_ALLINPUT, WM_DEVICECHANGE, WNDCLASSW,
+};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, GetDriveTypeW, GetLogicalDrives, ReadDirectoryChangesW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
     FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_CREATION, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
@@ -31,7 +37,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, GetCurrentThread, ReleaseMutex, ResetEvent, SetEvent, SetThreadPriority, WaitForMultipleObjects,
+    CreateEventW, CreateMutexW, GetCurrentThread, ReleaseMutex, ResetEvent, SetEvent, SetThreadPriority,
     WaitForSingleObject, INFINITE, THREAD_MODE_BACKGROUND_BEGIN,
 };
 use windows::Win32::System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOTE};
@@ -708,7 +714,9 @@ pub(crate) enum Heard {
 }
 
 /// A change watch on the top of a drive, held by its own thread. Each read waits on the drive and
-/// on `quit` at once, so a watch told to stop ends then, between reads or in one.
+/// on `quit` at once, so a watch told to stop ends then, between reads or in one. When Windows asks
+/// to remove the drive, as an eject does, the watch lets go of it at once and ends, so it never
+/// keeps a USB disk from coming out.
 pub(crate) struct Watch {
     quit: isize,
     thread: Option<thread::JoinHandle<()>>,
@@ -731,6 +739,9 @@ impl Watch {
             let mut listening = Some(listening);
             let [opened, done, quit] = raw.map(|raw| HANDLE(raw as *mut _));
             let mut buffer = vec![0u32; 16 * 1024];
+            // One read at a time, kept in one place, so the window below can call it off.
+            let mut overlapped = OVERLAPPED { hEvent: done, ..Default::default() };
+            let window = ask_before_going(opened, &overlapped);
             let filter = FILE_NOTIFY_CHANGE_FILE_NAME
                 | FILE_NOTIFY_CHANGE_DIR_NAME
                 | FILE_NOTIFY_CHANGE_ATTRIBUTES
@@ -739,7 +750,7 @@ impl Watch {
                 | FILE_NOTIFY_CHANGE_CREATION;
             loop {
                 let mut bytes = 0u32;
-                let mut overlapped = OVERLAPPED { hEvent: done, ..Default::default() };
+                overlapped = OVERLAPPED { hEvent: done, ..Default::default() };
                 let _ = unsafe { ResetEvent(done) };
                 let asked = unsafe {
                     ReadDirectoryChangesW(opened, buffer.as_mut_ptr().cast(), (buffer.len() * 4) as u32, true, filter, None, Some(&mut overlapped), None)
@@ -750,10 +761,25 @@ impl Watch {
                 if let Some(listening) = listening.take() {
                     let _ = listening.send(());
                 }
-                if unsafe { WaitForMultipleObjects(&[done, quit], false, INFINITE) } != WAIT_OBJECT_0 {
+                let woke = loop {
+                    let woke = unsafe { MsgWaitForMultipleObjects(Some(&[done, quit]), false, INFINITE, QS_ALLINPUT) };
+                    if woke != WAIT_EVENT(WAIT_OBJECT_0.0 + 2) {
+                        break woke;
+                    }
+                    let mut message = MSG::default();
+                    while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                        unsafe { DispatchMessageW(&message) };
+                    }
+                    if GOING.get() {
+                        break WAIT_EVENT(WAIT_OBJECT_0.0 + 1);
+                    }
+                };
+                if GOING.get() {
+                    break;
+                }
+                if woke != WAIT_OBJECT_0 {
                     // Told to stop: the read is called off, and waited for, as it writes into `buffer`.
-                    let _ = unsafe { CancelIoEx(opened, Some(&overlapped)) };
-                    let _ = unsafe { GetOverlappedResult(opened, &overlapped, &mut bytes, true) };
+                    let_go();
                     break;
                 }
                 if unsafe { GetOverlappedResult(opened, &overlapped, &mut bytes, false) }.is_err() {
@@ -776,13 +802,79 @@ impl Watch {
                     at += record.NextEntryOffset as usize;
                 }
             }
-            let _ = unsafe { CloseHandle(opened) };
+            let_go();
+            if let Some(window) = window {
+                let _ = unsafe { DestroyWindow(window) };
+            }
             let _ = unsafe { CloseHandle(done) };
         });
         // A read that can't be asked for ends the thread, which says so at once.
         let _ = ready.recv_timeout(Duration::from_secs(2));
         Some(Self { quit: raw[2], thread: Some(thread) })
     }
+}
+
+impl Watch {
+    /// Whether it has stopped by itself: its folder went, or its drive was taken out.
+    pub(crate) fn ended(&self) -> bool {
+        self.thread.as_ref().is_none_or(thread::JoinHandle::is_finished)
+    }
+}
+
+thread_local! {
+    /// A watch thread's folder handle, its read, and Windows' notice for its drive, until let go.
+    static HELD: std::cell::Cell<Option<(isize, *const OVERLAPPED, isize)>> = const { std::cell::Cell::new(None) };
+    /// Windows asked to remove the drive, and the folder was let go.
+    static GOING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds `opened` for this thread, and asks Windows to say, to a window of its own, before the
+/// drive it is on goes. Without the window the watch still works; it only holds the drive.
+fn ask_before_going(opened: HANDLE, read: &OVERLAPPED) -> Option<HWND> {
+    HELD.set(Some((opened.0 as isize, read, 0)));
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?.into();
+        let class = WNDCLASSW { lpfnWndProc: Some(going_procedure), hInstance: instance, lpszClassName: windows::core::w!("PerliWatchDrive"), ..Default::default() };
+        RegisterClassW(&class);
+        let window = CreateWindowExW(Default::default(), class.lpszClassName, None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(instance), None).ok()?;
+        let filter = DEV_BROADCAST_HANDLE { dbch_size: std::mem::size_of::<DEV_BROADCAST_HANDLE>() as u32, dbch_devicetype: DBT_DEVTYP_HANDLE.0, dbch_handle: opened, ..Default::default() };
+        match RegisterDeviceNotificationW(HANDLE(window.0), (&raw const filter).cast(), DEVICE_NOTIFY_WINDOW_HANDLE) {
+            Ok(notice) => HELD.set(Some((opened.0 as isize, read, notice.0 as isize))),
+            Err(_) => {
+                let _ = DestroyWindow(window);
+                return None;
+            }
+        }
+        Some(window)
+    }
+}
+
+/// Lets go of this thread's folder: Windows' notice first, then the read, waited for as it writes
+/// into the thread's buffer, then the handle. Once only.
+fn let_go() {
+    let Some((opened, read, notice)) = HELD.take() else { return };
+    let opened = HANDLE(opened as *mut _);
+    unsafe {
+        if notice != 0 {
+            let _ = UnregisterDeviceNotification(HDEVNOTIFY(notice as *mut _));
+        }
+        let mut bytes = 0u32;
+        if CancelIoEx(opened, Some(read)).is_ok() {
+            let _ = GetOverlappedResult(opened, read, &mut bytes, true);
+        }
+        let _ = CloseHandle(opened);
+    }
+}
+
+/// Windows asks before a drive goes, and says when it has gone: the folder is let go at once,
+/// before the answer, or the drive would be held.
+unsafe extern "system" fn going_procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if message == WM_DEVICECHANGE && matches!(wparam.0 as u32, DBT_DEVICEQUERYREMOVE | DBT_DEVICEREMOVEPENDING | DBT_DEVICEREMOVECOMPLETE) {
+        let_go();
+        GOING.set(true);
+        return LRESULT(1);
+    }
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
 impl Drop for Watch {

@@ -150,8 +150,21 @@ export function Space(props: {
     ),
   );
 
+  // Layers on This PC needs each drive's years. A drive the index doesn't answer for, and never
+  // opened here, is weighed while Layers shows This PC, one drive at a time, as opening it would.
+  const [filling, setFilling] = createSignal<{ drive: string; ticket: number }>();
+  let filled = new Map<string, MapCell>();
   // Weighing. The first answer lists everything in the folder, its folders not yet weighed.
   const off = onMapGrew((grew) => {
+    const fill = filling();
+    if (fill && grew.ticket === fill.ticket) {
+      for (const cell of grew.cells) filled.set(cell.name, cell);
+      if (grew.done) {
+        keepWeighed(idOf(fill.drive), [...filled.values()]);
+        setFilling(undefined);
+      }
+      return;
+    }
     if (grew.ticket !== ticket) return;
     const first = !listed;
     if (first) listed = new Set(grew.cells.map((cell) => cell.name));
@@ -184,6 +197,31 @@ export function Space(props: {
     on(path, (folder) => {
       setSavedTo(undefined);
       weigh(folder);
+    }),
+  );
+
+  // After the weigh above, which stops weighing on This PC, so it doesn't stop a drive's.
+  /** Drives weighed for Layers while this view is open, so one that can't be read isn't tried again and again. */
+  const tried = new Set<string>();
+  createEffect(() => {
+    if (!atPc() || lens() !== "layers" || filling()) return;
+    const years = weighedYears();
+    const next = drives().find((drive) => !years[idOf(drive.path)]?.length && !tried.has(idOf(drive.path)));
+    if (!next) return;
+    tried.add(idOf(next.path));
+    filled = new Map();
+    const one = { drive: next.path, ticket: ++tickets };
+    setFilling(one);
+    mapFolder(one.drive, one.ticket).catch(() => setFilling(undefined));
+  });
+  // Leaving This PC or Layers stops it; a weigh of a folder takes the weighing over anyway.
+  createEffect(
+    on([path, lens], () => {
+      if (filling() && (!atPc() || lens() !== "layers")) {
+        tried.delete(idOf(filling()!.drive));
+        setFilling(undefined);
+        if (atPc()) stopMap().catch(console.error);
+      }
     }),
   );
 
@@ -443,14 +481,17 @@ export function Space(props: {
   });
 
   const status = () => {
-    if (atPc()) return `${formatSize(total())} used on ${drives().length} ${drives().length === 1 ? "drive" : "drives"}`;
+    if (atPc()) {
+      const used = `${formatSize(total())} used on ${drives().length} ${drives().length === 1 ? "drive" : "drives"}`;
+      return filling() ? `${used}, adding up the years on ${filling()!.drive}…` : used;
+    }
     const count = cells().length;
     return `${formatSize(total())}${done() ? ` in ${count.toLocaleString()} ${count === 1 ? "item" : "items"}` : " so far, still adding up…"}`;
   };
 
   const empty = () => {
     if (drawn().aims.length > 0 || !size().width) return "";
-    if (lens() === "layers" && atPc()) return "Open a drive once to see its years in layers.";
+    if (lens() === "layers" && atPc()) return filling() ? `Adding up the years on ${filling()!.drive}…` : "Open a drive once to see its years in layers.";
     if (lens() === "tags") return "Nothing here wears a tag yet.";
     if (!done()) return "Adding up…";
     return "Nothing in this folder.";
