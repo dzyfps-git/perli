@@ -13,7 +13,7 @@ in `docs/PRINCIPLES.md`.
 - **Merged into `main` (2026-12-11):** Phase 11 "Places", parts A and B.
   - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
   - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
-- **In progress:** Phase 11 part C (games). Then check set `p`.
+- **Built, in review:** Phase 11 part C (games). Then check set `p`.
 
 ## Next, in order
 
@@ -81,6 +81,24 @@ The "Games" section appears in the sidebar only when at least one launcher is fo
 - **Games in Space.** A "Games" lens, or a games group on This PC: what each game takes per drive,
   with the ones not played for six months marked. "Uninstall" is offered there, through the launcher.
 - **Palette words:** typing a game's name in the command palette finds it, with Play and Open folder.
+
+### Built, and left for later (2026-12-11)
+
+Built as above, with these differences:
+
+- A game with no cover shows its GOG or Xbox logo, or its initials on a calm tile of its own
+  color, not its exe's icon.
+- Sort by last played, size or name. No grouping yet.
+- Sizes Steam and Epic don't write down are counted by Perli, one folder at a time.
+- The palette has "Play <game>". "Open folder" for a game isn't a palette word yet.
+
+Left for later (Phase 12 or after):
+
+- **Games in Space:** the lens or group with idle games marked. The Games place already marks
+  games not played for six months and sorts by size.
+- GOG Galaxy's own cover images, Xbox Game Bar captures, grouping, and a right-click menu on a
+  cover.
+- Last played for Epic, GOG and Xbox, which don't write it where Perli can read it.
 
 ### Tests and checks
 

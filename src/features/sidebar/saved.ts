@@ -3,7 +3,7 @@ import { saved, stored } from "../filelist/prefs";
 import { cleanSmart, type SmartFolder } from "../smart/smartList";
 import { groupsOf, handedFrom, holds, lookIn, lookKey, moved, savedPaths, toggled, withGroup, withLook, type Groups, type Look, type Looks } from "./placeLists";
 
-export type SectionId = "pinned" | "places" | "smart" | "recent" | "tags" | "cloud" | "sync" | "network" | "libraries" | "linux" | "drives";
+export type SectionId = "pinned" | "places" | "smart" | "recent" | "tags" | "cloud" | "sync" | "network" | "libraries" | "linux" | "games" | "drives";
 
 export const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "pinned", label: "Pinned" },
@@ -16,6 +16,7 @@ export const SECTIONS: { id: SectionId; label: string }[] = [
   { id: "network", label: "Network" },
   { id: "libraries", label: "Libraries" },
   { id: "linux", label: "Linux" },
+  { id: "games", label: "Games" },
   { id: "drives", label: "Drives" },
 ];
 

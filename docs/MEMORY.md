@@ -18,7 +18,7 @@ the work needs them.
 
 - Plan, next steps, open limits: `docs/PLAN.md`.
 - Product and design rules: `docs/PRINCIPLES.md`. Design system: the "House" artifact.
-- State (2026-12-11): #69 and #70 merged into `main`. Building Phase 11 part C (games).
+- State (2026-12-11): #69 and #70 merged. Part C (games) built; next is check set `p`.
 - Mockup of the Games place: https://claude.ai/artifact/5Znb7pkBtDAj2jYiNfCW4A
 
 ## Things learned
@@ -27,3 +27,6 @@ the work needs them.
 - Each phase ends with one real-app check set and a release.
 - `perli` is public so GitHub CI is free. Releases live in `perli` since 0.4.0 (`perli-releases` has
   0.1 to 0.3). They must stay public: the updater downloads them without signing in.
+- The Windows Rust code type-checks here on Linux: `rustup target add x86_64-pc-windows-msvc`,
+  then `cargo clippy --target x86_64-pc-windows-msvc --tests` with `CC_`/`AR_x86_64_pc_windows_msvc`
+  pointed at stub scripts that only write empty outputs. Tests still need Windows CI.

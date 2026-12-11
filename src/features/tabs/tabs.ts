@@ -32,7 +32,7 @@ const MOST_CLOSED = 20;
 const FRESHEN_MS = 5000;
 
 /** How a tab's two panes sit: side by side or stacked, the first one's share, and linked. */
-type Layout = Pick<SavedTab, "split" | "stacked" | "linked" | "home">;
+type Layout = Pick<SavedTab, "split" | "stacked" | "linked" | "home" | "games">;
 
 /** One title bar tab: 1 or 2 folder views side by side, or one over the other. */
 function createTab(views: FolderView[], startSwapped = false, saved: Layout = {}) {
@@ -45,15 +45,19 @@ function createTab(views: FolderView[], startSwapped = false, saved: Layout = {}
   const [stacked, setStacked] = createSignal(saved.stacked === true);
   /** Linked panes follow each other into folders and back up. */
   const [linked, setLinked] = createSignal(saved.linked === true);
-  /** The home page shows in place of the panes, which wait behind it. */
-  const [home, setHome] = createSignal(saved.home === true);
+  /** A page that shows in place of the panes, which wait behind it: home, or the Games place. */
+  const [page, setPage] = createSignal<"home" | "games" | undefined>(saved.home === true ? "home" : saved.games === true ? "games" : undefined);
+  const home = () => page() === "home";
+  /** Off goes back to the panes, from either page. */
+  const setHome = (on: boolean) => setPage(on ? "home" : undefined);
+  const games = () => page() === "games";
   // Going anywhere in the tab, from the sidebar or a key, leaves the home page. A tab restored
   // onto the home page reads its folder the first time, which is no going anywhere.
   createEffect(
     on(
       () => active().path(),
       (now, before) => {
-        if (before && now !== before) setHome(false);
+        if (before && now !== before) setPage(undefined);
       },
     ),
   );
@@ -232,6 +236,11 @@ function createTab(views: FolderView[], startSwapped = false, saved: Layout = {}
     setLinked,
     home,
     setHome,
+    /** The page showing in place of the panes, if any. */
+    page,
+    games,
+    /** Shows the Games place, or goes back to the panes. */
+    setGames: (on: boolean) => setPage(on ? "games" : undefined),
     comparing,
     setComparing,
     /** How the rows of `view` stand against the other pane's, while the two are compared. */
@@ -264,6 +273,7 @@ function createTab(views: FolderView[], startSwapped = false, saved: Layout = {}
         ...(stacked() ? { stacked: true } : {}),
         ...(linked() ? { linked: true } : {}),
         ...(home() ? { home: true } : {}),
+        ...(games() ? { games: true } : {}),
       };
     },
   };
