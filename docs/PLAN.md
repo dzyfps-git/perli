@@ -14,7 +14,8 @@ in `docs/PRINCIPLES.md`.
   - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
   - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
 - **In review:** Phase 11 part C, games ([#71](https://github.com/dzyfps-git/perli/pull/71)).
-- **Being built:** Phase 12. Part A is #72, part B is #73. You say when each PR merges.
+- **Built, in review:** Phase 12. Part A is #72, part B is #73, part C is #74. You say when each
+  PR merges.
 
 ## Next, in order
 
@@ -95,14 +96,14 @@ Built as above, with these differences:
   color, not its exe's icon.
 - Sort by last played, size or name. No grouping yet.
 - Sizes Steam and Epic don't write down are counted by Perli, one folder at a time.
-- The palette has "Play <game>". "Open folder" for a game isn't a palette word yet.
+- The palette has "Play <game>" and "Open game <game>" (its install folder).
+- A right-click on a cover, the Menu key or Shift+F10 opens the same actions as the details panel.
 
 Left for later (Phase 12 or after):
 
 - **Games in Space:** the lens or group with idle games marked. The Games place already marks
   games not played for six months and sorts by size.
-- GOG Galaxy's own cover images, Xbox Game Bar captures, grouping, and a right-click menu on a
-  cover.
+- GOG Galaxy's own cover images, Xbox Game Bar captures and grouping.
 - Last played for Epic, GOG and Xbox, which don't write it where Perli can read it.
 
 ### Tests and checks
@@ -149,21 +150,23 @@ limits still open after Phase 10, Office and Phase 11.
 - Sheets show the first 5,000 rows and 200 columns.
 - Office's previewer servers keep running after the last preview, as they do for Explorer.
 
-### Index, sync and cloud (#66)
+### Index, sync, Space and games: part C, built
 
 - The admin helper works only for administrator accounts and NTFS fixed drives.
-- Sync on change holds its source folder open, so a USB source can't be ejected while Perli runs.
-  Changes made while no Perli ran wait for the next change.
+- Done: sync on change lets go of a USB source when Windows asks to eject it, and watches it again
+  when it comes back. A watch that starts again runs once, for changes made while it wasn't
+  watching. Changes made while no Perli ran at all still wait for the next change.
 - An S3 bucket without versioning can't undo an overwrite.
 - A Dropbox folder of more than 2,000 files comes back only on dropbox.com.
 - A copy between two S3 buckets passes through this PC.
 - An "every file" cloud search stops at 400 folders or 20 s.
 
-### Space (#67)
-
-- Without the index, Layers on This PC shows only drives opened in Space before.
+- Done: without the index, Layers on This PC adds up each drive it hasn't seen yet, one at a time,
+  and says which one it's on.
 - The Tags lens draws up to 5,000 files. Compare threads show for at most 60 rows in sight.
 - Brain shows 12 parts with up to 8 each. This one is a design choice, not a limit to fix.
+- Done: game covers have a right-click menu, and "Open game" is a palette word. Games in Space,
+  GOG covers, Game Bar captures and grouping wait.
 
 ## Set aside, still on the list
 

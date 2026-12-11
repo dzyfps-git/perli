@@ -2027,6 +2027,14 @@ export function App() {
           if (game) playGame(game.id).catch(jobs.report);
         },
       },
+      {
+        says: "open game",
+        words: allGames().map((game) => game.name),
+        run: (word) => {
+          const game = allGames().find((one) => one.name === word);
+          if (game) view.open(game.folder);
+        },
+      },
     ];
     return wordsFor(text, verbs).map(({ verb, word }) => {
       const says = `${verbs[verb].says[0].toUpperCase()}${verbs[verb].says.slice(1)}`;
