@@ -10,23 +10,23 @@ in `docs/PRINCIPLES.md`.
 ## Where things stand
 
 - **Released:** 0.7.0, on 2026-11-26 (the Office phase).
-- **In review:** Phase 11 "Places", parts A and B. Both pass CI and merge cleanly into `main`.
-  - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones. Based on `main`.
-  - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes. Stacked on #69.
-- **Not started:** Phase 11 part C (games), and check set `p`.
+- **Merged into `main` (2026-12-11):** Phase 11 "Places", parts A and B.
+  - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
+  - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
+- **In progress:** Phase 11 part C (games). Then check set `p`.
 
 ## Next, in order
 
 Hand testing happens once, at the very end, so nothing waits on it.
 
-1. **Phase 11 part C: games.** See below. Stack it on #70, as the PRs said.
+1. **Phase 11 part C: games.** See below. Based on `main`.
 2. **Check set `p`.** The Phase 11 real-app check runs once, at the end of the phase
    (`scripts/checks/p.mjs` and `p-files.py`). It covers A, B and C. Add it to the table in
    `scripts/checks/README.md`.
 3. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
 4. **Hand tests, all at once.** The lists are in #69, #70 and each later PR: phones, WSL, disk
    images, libraries, servers, live changes, games.
-5. **Merge in order** (#69, #70, part C, then Phase 12) and **release** from a clean `main` with
+5. **Merge** each PR once CI passes, and **release** from a clean `main` with
    `npm run release -- "notes"`.
 
 ## Phase 11 part C: games
