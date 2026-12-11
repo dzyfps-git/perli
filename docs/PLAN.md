@@ -1,0 +1,138 @@
+# Perli plan
+
+The original plan was lost when the PC was reset. This file was rebuilt on 2026-12-11 from the
+pull requests (#1 to #70) and their "Known limits" and "Deferred" sections. It lives in the repo
+now, so it can't be lost the same way again.
+
+Anything marked **(guess)** wasn't recorded anywhere and needs a decision.
+
+## Where things stand
+
+- **Released:** 0.7.0, on 2026-11-26 (the Office phase).
+- **In review:** Phase 11 "Places", parts A and B. Both pass CI and merge cleanly into `main`.
+  - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones. Based on `main`.
+  - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes. Stacked on #69.
+- **Not started:** Phase 11 part C (games), and check set `p`.
+
+## Next, in order
+
+1. **Hand-test and merge #69.** Its hand tests are in the PR: an unlocked Android phone and an
+   iPhone, WSL distros, mounting an ISO and a VHD, and opening each library.
+2. **Retarget #70 to `main`, hand-test it, and merge it.** Its hand tests: SFTP with a password, a
+   key file and the OpenSSH agent; FTPS with session reuse; plain FTP on a NAS; WebDAV on Nextcloud
+   or a NAS (never run live yet); live changes on a server and on OneDrive.
+3. **Phase 11 part C: games.** See below. Stack it on #70, as the PRs said.
+4. **Check set `p`.** The Phase 11 real-app check runs once, at the end of the phase
+   (`scripts/checks/p.mjs` and `p-files.py`). It covers A, B and C. Add it to the table in
+   `scripts/checks/README.md`.
+5. **Release 0.8.0** from a clean `main`: `npm run release -- "notes"`.
+6. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
+
+## Phase 11 part C: games (guess)
+
+The PRs only say "Parts B (servers) and C (games) follow". This is a proposal that fits the rest of
+Phase 11, where every place opens as a folder:
+
+- **A "Games" section in the sidebar** listing installed games from each launcher, read from files
+  the launchers already keep, with nothing fetched from the internet:
+  - Steam: `libraryfolders.vdf` and each library's `appmanifest_*.acf`.
+  - Epic: `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
+  - GOG: `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`.
+  - Xbox and Microsoft Store: each drive's `.GamingRoot` and its `XboxGames` folder.
+  - Maybe: EA app, Ubisoft Connect, Battle.net.
+- **Each game opens its install folder**, with its size from Space and the launcher's icon or cover.
+- **Extras:** open the game's save folder and screenshots folder, play it through its launcher
+  (`steam://rungameid/<id>`), and show which games are biggest or haven't been played in a while.
+
+Change this section to what you actually meant, then build from it.
+
+## Phase 12: open known limits (proposed)
+
+Phase 10 was the fixes for Phases 8 and 9's known limits. Following the same pattern, these are the
+limits still open after Phase 10, Office and Phase 11.
+
+### Places and servers (#69, #70)
+
+- A phone is opened again for each call, and a folder renamed on the phone shows again only after
+  it is listed again.
+- Search on a phone or server walks folder by folder and stops at 20,000 rows. Over SFTP, `find`
+  would be faster.
+- An upload to a server starts over when it is cut off. Only downloads pick up where they stopped.
+- A copy within one FTP or SFTP server, or within a phone, goes through this PC.
+- Live changes come from listing again every 10 to 30 s, not from each service's change feed (Graph
+  delta, Dropbox longpoll, Drive changes). Those need the app registrations (below).
+- Deferred extra: a ripple on rows that changed while the folder was open. The backend first has to
+  say which rows are new.
+
+### Office (#68)
+
+- Word reader: no column or row spans in tables, text boxes show after their paragraph, and EMF and
+  WMF pictures don't show.
+- ODF text documents show plain text, with no looks.
+- .ppt misses text outside the slide outline. .xls from Excel 95 or older is refused.
+- Old RC4 passwords and ODF passwords are refused.
+- Sheets show the first 5,000 rows and 200 columns.
+- Office's previewer servers keep running after the last preview, as they do for Explorer.
+
+### Index, sync and cloud (#66)
+
+- The admin helper works only for administrator accounts and NTFS fixed drives.
+- Sync on change holds its source folder open, so a USB source can't be ejected while Perli runs.
+  Changes made while no Perli ran wait for the next change.
+- An S3 bucket without versioning can't undo an overwrite.
+- A Dropbox folder of more than 2,000 files comes back only on dropbox.com.
+- A copy between two S3 buckets passes through this PC.
+- An "every file" cloud search stops at 400 folders or 20 s.
+
+### Space (#67)
+
+- Without the index, Layers on This PC shows only drives opened in Space before.
+- The Tags lens draws up to 5,000 files. Compare threads show for at most 60 rows in sight.
+- Brain shows 12 parts with up to 8 each. This one is a design choice, not a limit to fix.
+
+## Set aside, still on the list
+
+- **Accessibility pass ("PR G").** Deferred in Phase 8 (#62) and still listed. Some parts already
+  have screen reader support (Space, Twins, compare and git marks), but there was never a full pass.
+- **LaTeX preview.** Skipped in the Office phase.
+
+## Waiting on you
+
+- **App registrations** for OneDrive, Dropbox and Google Drive. Until their client IDs are filled
+  in, sign-in says "Perli isn't registered with … yet". The change feeds above also wait on these.
+- **Code signing** for the installer, so SmartScreen stops warning (see the README).
+- **Hand tests** for #69 and #70, which need real hardware: phones, WSL, servers.
+
+## What's done
+
+| Phase | What | PRs |
+|---|---|---|
+| 1 | Scaffold, file list, speed budgets, navigation, tabs, sidebar, split panes, sorting, Settings | #1 to #13 |
+| 2 | File engine, jobs, clipboard, Recycle Bin, undo and redo | #14 to #16 |
+| 3 | Windows menus, drag and drop, search, grid pictures | #17 to #19 |
+| 4 | Network and cloud folders, palette, default app, file tools, tags, sidebar sections, updater | #20 to #24 |
+| 5 | Quick preview, details, ZIP, comics, books, 3D models, MIDI, audio | #25 to #28 |
+| Improvement list, part 1 | Fixes, default app, look, Windows parts, reach, "Later" | #29 to #35 |
+| Improvement list, part 2 | Viewers, file work, finding, arranging, getting around, places and look | #36 to #43 |
+| Fixes A to D | File safety, viewers, list and places, housekeeping | #44 to #47 |
+| Set-aside features and more | Compare, ZIP as a folder, more archives, PDF, fonts, SQLite, Parquet, picture tools, releases page (0.4.0 and 0.5.0) | #48 to #54 |
+| 7 | Views and home, find and compare, workspaces and keys, popups | #55 to #58 |
+| 8 | File, archive, view and viewer leftovers, Mermaid, whole-PC index, cloud places, sync | #59 to #62 |
+| 9 | Space, Time river, Twins, Colour wall, moments | #63 to #65 |
+| 10 | Limits of Phases 8 and 9, admin index helper (0.6.0) | #66, #67 |
+| Office | Office previewers and Perli's own Office readers (0.7.0) | #68 |
+| 11 | Places A and B | #69, #70 (open) |
+
+## How the work is done
+
+- **One branch per piece of work**, named for the topic (`places-a`, `limits-9`). A phase too big to
+  review in one go is split into parts, each stacked on the one before.
+- **Every PR description has the same headings:** Summary, Extras, Evidence, Merge Danger, Hand
+  tests, Known limits. Known limits become the next fix list.
+- **Evidence before review:** `npx tsc --noEmit -p .`, `cargo clippy --all-targets` and `npm test`,
+  all clean, with the counts written in the PR.
+- **Real-app checks:** each phase gets a check set in `scripts/checks/`, run once on a release build
+  at the end of the phase. See `scripts/checks/README.md`.
+- **Budgets:** `budgets.json` sets the gates for installer size, start time, RAM and scroll.
+  `npm run bench` measures them.
+- **Releases** come from a clean `main` with `npm run release -- "notes"`, usually one per phase.
