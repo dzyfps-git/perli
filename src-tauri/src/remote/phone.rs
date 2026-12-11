@@ -6,9 +6,10 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::mem::ManuallyDrop;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -17,7 +18,7 @@ use windows::Win32::Devices::PortableDevices::{
     IEnumPortableDeviceObjectIDs, IPortableDevice, IPortableDeviceContent, IPortableDeviceKeyCollection, IPortableDevicePropVariantCollection,
     IPortableDeviceProperties, IPortableDeviceValues, PortableDeviceFTM, PortableDeviceKeyCollection, PortableDevicePropVariantCollection,
     PortableDeviceValues, PORTABLE_DEVICE_DELETE_WITH_RECURSION, WPD_CLIENT_NAME, WPD_CONTENT_TYPE_FOLDER, WPD_CONTENT_TYPE_FUNCTIONAL_OBJECT,
-    WPD_DEVICE_OBJECT_ID, WPD_DEVICE_POWER_LEVEL, WPD_FUNCTIONAL_CATEGORY_STORAGE, WPD_FUNCTIONAL_OBJECT_CATEGORY, WPD_OBJECT_CONTENT_TYPE,
+    WPD_COMMAND_OBJECT_MANAGEMENT_COPY_OBJECTS, WPD_COMMAND_OBJECT_MANAGEMENT_MOVE_OBJECTS, WPD_DEVICE_OBJECT_ID, WPD_DEVICE_POWER_LEVEL, WPD_FUNCTIONAL_CATEGORY_STORAGE, WPD_FUNCTIONAL_OBJECT_CATEGORY, WPD_OBJECT_CONTENT_TYPE,
     WPD_OBJECT_DATE_MODIFIED, WPD_OBJECT_FORMAT, WPD_OBJECT_FORMAT_PROPERTIES_ONLY, WPD_OBJECT_NAME, WPD_OBJECT_ORIGINAL_FILE_NAME,
     WPD_OBJECT_PARENT_ID, WPD_OBJECT_SIZE, WPD_RESOURCE_DEFAULT, WPD_RESOURCE_THUMBNAIL, WPD_STORAGE_CAPACITY, WPD_STORAGE_FREE_SPACE_IN_BYTES,
 };
@@ -32,6 +33,8 @@ use super::{join, lock, parent_of, Item, Kind, Place, Service, Tick, STOPPED};
 const LOCKED: &str = "Unlock the phone and let this PC see its files: on Android, pick File transfer in the USB notice";
 /// Bytes at most that go to or from a phone in one call.
 const CHUNK: usize = 1024 * 1024;
+/// How long a phone stays open after its last call, so browsing doesn't open it for each folder.
+const KEEP_OPEN: Duration = Duration::from_secs(20);
 /// How long the list of phones plugged in is taken as it is.
 const PHONES_KEEP: Duration = Duration::from_secs(3);
 /// Rows at most a search on a phone looks through, as it lists each folder one by one.
@@ -79,21 +82,43 @@ pub struct Phone {
     device: String,
     /// The WPD id of each path listed so far.
     ids: Mutex<HashMap<String, String>>,
+    /// The phone kept open, and when it was last used.
+    kept: Mutex<Option<(Instant, Arc<Link>)>>,
+    /// Whether the phone copies and moves files on itself, once asked.
+    commands: Mutex<Option<(bool, bool)>>,
 }
 
-/// An open link to the phone, with COM up on this thread for as long as it lives.
-struct Session {
+/// An open link to the phone, closed when the last call using it is done with it.
+struct Link {
     device: IPortableDevice,
     content: IPortableDeviceContent,
     properties: IPortableDeviceProperties,
-    _com: crate::ops::Com,
 }
 
-impl Drop for Session {
+// SAFETY: the device is made as PortableDeviceFTM, WPD's free-threaded one, whose interfaces any
+// thread may call, so one link serves the calls of every thread.
+unsafe impl Send for Link {}
+unsafe impl Sync for Link {}
+
+impl Drop for Link {
     fn drop(&mut self) {
         unsafe {
             let _ = self.device.Close();
         }
+    }
+}
+
+/// The link for one call, with COM up on this thread for as long as the call lasts.
+struct Session {
+    link: Arc<Link>,
+    _com: crate::ops::Com,
+}
+
+impl Deref for Session {
+    type Target = Link;
+
+    fn deref(&self) -> &Link {
+        &self.link
     }
 }
 
@@ -156,20 +181,36 @@ unsafe fn pour(stream: &IStream, skip: u64, out: &mut dyn Write, tick: Tick) -> 
 
 impl Phone {
     pub fn new(device: &str) -> Self {
-        Self { device: device.to_string(), ids: Mutex::new(HashMap::new()) }
+        Self { device: device.to_string(), ids: Mutex::new(HashMap::new()), kept: Mutex::new(None), commands: Mutex::new(None) }
     }
 
+    /// The phone, open: the link kept from the last call when it is fresh, else a new one.
     fn open(&self) -> Result<Session, String> {
         let com = crate::ops::Com::enter();
-        unsafe {
+        let mut kept = lock(&self.kept);
+        if let Some((used, link)) = kept.as_mut().filter(|(used, _)| used.elapsed() < KEEP_OPEN) {
+            *used = Instant::now();
+            return Ok(Session { link: link.clone(), _com: com });
+        }
+        *kept = None;
+        let link = Arc::new(unsafe {
             let device: IPortableDevice = made(&PortableDeviceFTM)?;
             let client: IPortableDeviceValues = made(&PortableDeviceValues)?;
             client.SetStringValue(&WPD_CLIENT_NAME, &HSTRING::from("Perli")).map_err(failed)?;
             device.Open(&HSTRING::from(&self.device), &client).map_err(|_| LOCKED.to_string())?;
             let content = device.Content().map_err(failed)?;
             let properties = content.Properties().map_err(failed)?;
-            Ok(Session { device, content, properties, _com: com })
-        }
+            Link { device, content, properties }
+        });
+        *kept = Some((Instant::now(), link.clone()));
+        Ok(Session { link, _com: com })
+    }
+
+    /// Lets the kept link go, so the next call opens the phone again: after a call failed, as the
+    /// phone may have been locked or plugged in again since.
+    fn let_go(&self) {
+        let _com = crate::ops::Com::enter();
+        lock(&self.kept).take();
     }
 
     /// The ids of what the object holds.
@@ -233,6 +274,7 @@ impl Phone {
         ])?;
         let items: Vec<Item> = Self::children(session, id)?.iter().filter_map(|child| Self::item(session, child, &wanted)).collect();
         let mut ids = lock(&self.ids);
+        forget_gone(&mut ids, folder, &items);
         for item in &items {
             ids.insert(join(folder, &item.name), item.id.clone());
         }
@@ -253,14 +295,42 @@ impl Phone {
         lock(&self.ids).get(path).cloned().ok_or_else(|| format!("{} isn't on the phone any more", path.rsplit('/').next().unwrap_or(path)))
     }
 
-    /// Runs `work` with the phone open, once more from the top when it fails, as ids the phone
-    /// gave in an earlier session may have changed since.
+    /// Runs `work` with the phone open, once more from the top on a new link when it fails, as
+    /// the link may have gone stale and ids the phone gave earlier may have changed since.
     fn with<T>(&self, work: impl Fn(&Self, &Session) -> Result<T, String>) -> Result<T, String> {
-        let session = self.open()?;
-        work(self, &session).or_else(|_| {
+        let first = self.open().and_then(|session| work(self, &session));
+        first.or_else(|_| {
             lock(&self.ids).clear();
+            self.let_go();
+            let session = self.open()?;
             work(self, &session)
         })
+    }
+
+    /// Whether the phone says it copies and moves files on itself.
+    fn commands(&self) -> (bool, bool) {
+        if let Some(known) = *lock(&self.commands) {
+            return known;
+        }
+        let Ok(session) = self.open() else { return (false, false) };
+        let mut known = (false, false);
+        unsafe {
+            if let Ok(commands) = session.device.Capabilities().and_then(|capabilities| capabilities.GetSupportedCommands()) {
+                let mut count = 0u32;
+                let _ = commands.GetCount(&raw mut count);
+                for at in 0..count {
+                    let mut key = PROPERTYKEY::default();
+                    if commands.GetAt(at, &raw mut key).is_err() {
+                        continue;
+                    }
+                    let same = |wanted: &PROPERTYKEY| key.fmtid == wanted.fmtid && key.pid == wanted.pid;
+                    known.0 |= same(&WPD_COMMAND_OBJECT_MANAGEMENT_COPY_OBJECTS);
+                    known.1 |= same(&WPD_COMMAND_OBJECT_MANAGEMENT_MOVE_OBJECTS);
+                }
+            }
+        }
+        *lock(&self.commands) = Some(known);
+        known
     }
 
     unsafe fn rename(session: &Session, id: &str, name: &str) -> Result<(), String> {
@@ -314,6 +384,16 @@ impl Phone {
             values.GetUnsignedIntegerValue(&WPD_DEVICE_POWER_LEVEL).ok()
         }
     }
+}
+
+/// Forgets the ids of what was in `folder` and isn't in `items` now, with all below it, so an item
+/// renamed or deleted on the phone itself is found again by its new name.
+fn forget_gone(ids: &mut HashMap<String, String>, folder: &str, items: &[Item]) {
+    let here: HashSet<&str> = items.iter().map(|item| item.name.as_str()).collect();
+    ids.retain(|path, _| {
+        let Some(rest) = (if folder.is_empty() { Some(path.as_str()) } else { path.strip_prefix(folder).and_then(|rest| rest.strip_prefix('/')) }) else { return true };
+        here.contains(rest.split('/').next().unwrap_or(rest))
+    });
 }
 
 fn gigabytes(bytes: u64) -> String {
@@ -410,15 +490,24 @@ impl Service for Phone {
         }
     }
 
+    /// A phone copies on itself only under the same name, and only where it says it can.
+    fn copies_itself(&self, renamed: bool) -> bool {
+        !renamed && self.commands().0
+    }
+
+    fn moves_itself(&self) -> bool {
+        self.commands().1
+    }
+
     fn duplicate(&self, path: &str, item: &Item, folder: &str, name: &str) -> Result<(), String> {
         if name != item.name {
-            return Err("A phone copies within itself only under the same name".into());
+            return Err(super::NO_SERVER_COPY.into());
         }
         let session = self.open()?;
         unsafe {
             let id = if item.id.is_empty() { self.id_of(&session, path)? } else { item.id.clone() };
             let target = self.id_of(&session, folder)?;
-            session.content.Copy(&one_id(&id)?, &HSTRING::from(&target), ptr::null_mut()).map_err(|_| "This phone can't copy files on itself. Copy them to this PC and back".to_string())
+            session.content.Copy(&one_id(&id)?, &HSTRING::from(&target), ptr::null_mut()).map_err(|_| super::NO_SERVER_COPY.to_string())
         }
     }
 
@@ -448,7 +537,7 @@ impl Service for Phone {
             let mut found = Vec::new();
             let mut todo = vec![(folder.to_string(), phone.id_of(session, folder)?)];
             let mut seen = 0;
-            // ponytail: walks folder by folder, so a phone with very many files stops at SEARCH_LIMIT rows.
+            // WPD has no search of its own: folder by folder, up to SEARCH_LIMIT rows.
             while let Some((path, id)) = todo.pop() {
                 for item in phone.list_in(session, &path, &id)? {
                     seen += 1;
@@ -593,6 +682,18 @@ mod tests {
         assert_eq!(named[0], ("a".to_string(), "Pixel 8 (2)".to_string()), "a saved place keeps its name");
         assert_eq!(named[1].1, "Pixel 8 (3)");
         assert_eq!(named[2].1, "Cam_ X_", "a name that is one name on a path");
+    }
+
+    #[test]
+    fn ids_of_what_left_a_folder_are_forgotten_with_all_below_it() {
+        let mut ids: HashMap<String, String> = ["Phone", "Phone/DCIM", "Phone/DCIM/a.jpg", "Phone/Old", "Phone/Old/b.jpg", "Phone/Olden", "Card"].iter().map(|path| (path.to_string(), path.to_string())).collect();
+        let items = [Item { name: "DCIM".into(), ..Item::default() }, Item { name: "Olden".into(), ..Item::default() }];
+        forget_gone(&mut ids, "Phone", &items);
+        let mut left: Vec<&str> = ids.keys().map(String::as_str).collect();
+        left.sort_unstable();
+        assert_eq!(left, ["Card", "Phone", "Phone/DCIM", "Phone/DCIM/a.jpg", "Phone/Olden"]);
+        forget_gone(&mut ids, "", &[Item { name: "Phone".into(), ..Item::default() }]);
+        assert!(!ids.contains_key("Card"));
     }
 
     #[test]
