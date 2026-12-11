@@ -4391,6 +4391,27 @@ th[aria-sort="descending"] .table-sort::after {
   text-align: center;
 }
 
+/* A text box sits framed beside the paragraph it is anchored to, as it floats on the page. */
+.preview-markdown .office-box {
+  float: right;
+  clear: right;
+  max-width: 40%;
+  margin: 0 0 var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-hover);
+}
+
+.preview-markdown .office-box p {
+  margin: 0;
+}
+
+.preview-markdown .office-table td[colspan],
+.preview-markdown .office-table td[rowspan] {
+  vertical-align: middle;
+}
+
 .preview-markdown .office-page {
   margin: var(--space-4) 0;
   border: none;
