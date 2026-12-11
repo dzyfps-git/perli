@@ -14,7 +14,7 @@ in `docs/PRINCIPLES.md`.
   - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
   - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
 - **In review:** Phase 11 part C, games ([#71](https://github.com/dzyfps-git/perli/pull/71)).
-- **Being built:** Phase 12 part A, servers and phones. You say when each PR merges.
+- **Being built:** Phase 12. Part A is #72, part B is #73. You say when each PR merges.
 
 ## Next, in order
 
@@ -22,7 +22,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
 
 1. **Phase 12:** the limits of Phases 10, 11 and Office, in three parts. See below.
    - **A. Servers and phones.** Built.
-   - **B. Office previews.**
+   - **B. Office previews.** Built.
    - **C. Index, sync, Space and the games extras.**
 2. **At the very end, all together:**
    - **Check set `p`.** The Phase 11 real-app check (`scripts/checks/p.mjs` and `p-files.py`),
@@ -133,13 +133,19 @@ limits still open after Phase 10, Office and Phase 11.
 - Deferred extra: a ripple on rows that changed while the folder was open. The backend first has to
   say which rows are new.
 
-### Office (#68)
+### Office (#68): part B, built
 
-- Word reader: no column or row spans in tables, text boxes show after their paragraph, and EMF and
-  WMF pictures don't show.
-- ODF text documents show plain text, with no looks.
-- .ppt misses text outside the slide outline. .xls from Excel 95 or older is refused.
-- Old RC4 passwords and ODF passwords are refused.
+- Done: Word tables join cells across columns and down rows, text boxes sit beside their
+  paragraph, and EMF and WMF pictures show, drawn by Windows.
+- Done: LibreOffice text documents keep bold, italic, underline, strike, centring, numbered and
+  bulleted lists, links, and joined table cells.
+- Done: LibreOffice passwords open: AES-CBC with PBKDF2 (3.4 to 24.2, checked on real files),
+  AES-GCM with Argon2id (newer LibreOffice, whole package or part by part; checked on made-up
+  files only) and OpenOffice's Blowfish.
+- Done: .ppt shows text boxes outside the outline, and every word of a .ppt LibreOffice saved,
+  which keeps nothing in its outline.
+- .xls from Excel 95 or older is refused: no tool here saves one to test against.
+- Old RC4 Office passwords (97 to 2003) are refused.
 - Sheets show the first 5,000 rows and 200 columns.
 - Office's previewer servers keep running after the last preview, as they do for Explorer.
 
