@@ -1,0 +1,199 @@
+# Perli plan
+
+The original plan was lost when the PC was reset. This file was rebuilt on 2026-12-11 from the
+pull requests (#1 to #70) and their "Known limits" and "Deferred" sections. It lives in the repo
+now, so it can't be lost the same way again.
+
+Phase 12 is a proposal that follows how Phase 10 was done. The principles every feature follows are
+in `docs/PRINCIPLES.md`.
+
+## Where things stand
+
+- **Released:** 0.7.0, on 2026-11-26 (the Office phase).
+- **Merged into `main` (2026-12-11):** Phase 11 "Places", parts A and B.
+  - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
+  - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
+- **Built, in review:** Phase 11 part C (games). Then check set `p`.
+
+## Next, in order
+
+Hand testing happens once, at the very end, so nothing waits on it.
+
+1. **Phase 11 part C: games.** See below. Based on `main`.
+2. **Check set `p`.** The Phase 11 real-app check runs once, at the end of the phase
+   (`scripts/checks/p.mjs` and `p-files.py`). It covers A, B and C. Add it to the table in
+   `scripts/checks/README.md`.
+3. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
+4. **Hand tests, all at once.** The lists are in #69, #70 and each later PR: phones, WSL, disk
+   images, libraries, servers, live changes, games.
+5. **Merge** each PR once CI passes, and **release** from a clean `main` with
+   `npm run release -- "notes"`.
+
+## Phase 11 part C: games
+
+The PRs only said "Parts B (servers) and C (games) follow". On 2026-12-11 you confirmed it was
+roughly this, and that it should feel modern. It follows `docs/PRINCIPLES.md`: nothing is fetched
+from the internet, and Perli never changes a game's files behind its launcher's back.
+
+### Finding games
+
+Read from files the launchers already keep on this PC:
+
+- **Steam:** `libraryfolders.vdf`, each library's `appmanifest_*.acf` (name, folder, size, last
+  played, update state) and covers from `appcache\librarycache`.
+- **Epic:** `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`.
+- **GOG:** `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games`, and GOG Galaxy's local images when it's
+  there.
+- **Xbox and Microsoft Store:** each drive's `.GamingRoot` and `XboxGames` folder, with the logo from
+  the game's own package.
+- **Maybe later:** EA app, Ubisoft Connect, Battle.net.
+
+The "Games" section appears in the sidebar only when at least one launcher is found.
+
+### The Games place
+
+- **A cover wall.** Games open as a gallery of tall covers, from the launcher's own cache. A game
+  with no cover gets its exe's icon on an accent-tinted tile. The wall rises in once, when it opens
+  (stagger capped at 8), and then stays still.
+- **One hero.** Hovering a cover lifts it slightly. The details panel shows the picked game with its
+  cover large, and the panel's glass takes a faint tint from the cover's colours.
+- **Each game shows:** its launcher, its size (from the index or Space), its drive and when it was
+  last played. Sort and group by any of them, like any folder.
+- **Open shows the install folder**, as a normal folder with every Perli tool.
+
+### What you can do with a game
+
+- **Play** through its launcher: `steam://rungameid/<id>`,
+  `com.epicgames.launcher://apps/<name>?action=launch`, `goggalaxy://openGameView/<id>`, or the
+  Xbox app's own entry.
+- **Open its save folder.** Found from Steam Cloud's `userdata` paths and the usual places (Saved
+  Games, Documents\My Games, AppData\LocalLow) that match the game's name. Not shown when it can't
+  be found for sure.
+- **Open its screenshots:** Steam's `760\remote\<id>\screenshots`, and Xbox Game Bar captures.
+- **Back up its saves** to a folder of your choice, as a normal Perli copy job with Undo.
+- **Uninstall** through its launcher (`steam://uninstall/<id>` and the like). Perli never deletes a
+  game's folder itself.
+
+### Modern touches
+
+- **Live install and update bars.** A game the launcher is downloading shows a meter that rises from
+  where it was, read from the launcher's own files as they change.
+- **Games in Space.** A "Games" lens, or a games group on This PC: what each game takes per drive,
+  with the ones not played for six months marked. "Uninstall" is offered there, through the launcher.
+- **Palette words:** typing a game's name in the command palette finds it, with Play and Open folder.
+
+### Built, and left for later (2026-12-11)
+
+Built as above, with these differences:
+
+- A game with no cover shows its GOG or Xbox logo, or its initials on a calm tile of its own
+  color, not its exe's icon.
+- Sort by last played, size or name. No grouping yet.
+- Sizes Steam and Epic don't write down are counted by Perli, one folder at a time.
+- The palette has "Play <game>". "Open folder" for a game isn't a palette word yet.
+
+Left for later (Phase 12 or after):
+
+- **Games in Space:** the lens or group with idle games marked. The Games place already marks
+  games not played for six months and sorts by size.
+- GOG Galaxy's own cover images, Xbox Game Bar captures, grouping, and a right-click menu on a
+  cover.
+- Last played for Epic, GOG and Xbox, which don't write it where Perli can read it.
+
+### Tests and checks
+
+- Rust tests over sample `libraryfolders.vdf`, `appmanifest`, Epic `.item` and `.GamingRoot` files.
+- Check set `p` builds a fake Steam and Epic library under the run's own folder, so it never touches
+  real games.
+- Hand tests on a PC with real Steam, Epic, GOG and Xbox games.
+
+## Phase 12: open known limits (proposed)
+
+Phase 10 was the fixes for Phases 8 and 9's known limits. Following the same pattern, these are the
+limits still open after Phase 10, Office and Phase 11.
+
+### Places and servers (#69, #70)
+
+- A phone is opened again for each call, and a folder renamed on the phone shows again only after
+  it is listed again.
+- Search on a phone or server walks folder by folder and stops at 20,000 rows. Over SFTP, `find`
+  would be faster.
+- An upload to a server starts over when it is cut off. Only downloads pick up where they stopped.
+- A copy within one FTP or SFTP server, or within a phone, goes through this PC.
+- Live changes come from listing again every 10 to 30 s, not from each service's change feed (Graph
+  delta, Dropbox longpoll, Drive changes). Those need the app registrations (below).
+- Deferred extra: a ripple on rows that changed while the folder was open. The backend first has to
+  say which rows are new.
+
+### Office (#68)
+
+- Word reader: no column or row spans in tables, text boxes show after their paragraph, and EMF and
+  WMF pictures don't show.
+- ODF text documents show plain text, with no looks.
+- .ppt misses text outside the slide outline. .xls from Excel 95 or older is refused.
+- Old RC4 passwords and ODF passwords are refused.
+- Sheets show the first 5,000 rows and 200 columns.
+- Office's previewer servers keep running after the last preview, as they do for Explorer.
+
+### Index, sync and cloud (#66)
+
+- The admin helper works only for administrator accounts and NTFS fixed drives.
+- Sync on change holds its source folder open, so a USB source can't be ejected while Perli runs.
+  Changes made while no Perli ran wait for the next change.
+- An S3 bucket without versioning can't undo an overwrite.
+- A Dropbox folder of more than 2,000 files comes back only on dropbox.com.
+- A copy between two S3 buckets passes through this PC.
+- An "every file" cloud search stops at 400 folders or 20 s.
+
+### Space (#67)
+
+- Without the index, Layers on This PC shows only drives opened in Space before.
+- The Tags lens draws up to 5,000 files. Compare threads show for at most 60 rows in sight.
+- Brain shows 12 parts with up to 8 each. This one is a design choice, not a limit to fix.
+
+## Set aside, still on the list
+
+- **Accessibility pass ("PR G").** Deferred in Phase 8 (#62) and still listed. Some parts already
+  have screen reader support (Space, Twins, compare and git marks), but there was never a full pass.
+- **LaTeX preview.** Skipped in the Office phase.
+
+## Waiting on you
+
+- **App registrations** for OneDrive, Dropbox and Google Drive. Until their client IDs are filled
+  in, sign-in says "Perli isn't registered with … yet". The change feeds above also wait on these.
+- **Code signing** for the installer, so SmartScreen stops warning (see the README).
+- **Hand tests** for everything, at the end. They need real hardware: phones, WSL, servers, games.
+
+## What's done
+
+| Phase | What | PRs |
+|---|---|---|
+| 1 | Scaffold, file list, speed budgets, navigation, tabs, sidebar, split panes, sorting, Settings | #1 to #13 |
+| 2 | File engine, jobs, clipboard, Recycle Bin, undo and redo | #14 to #16 |
+| 3 | Windows menus, drag and drop, search, grid pictures | #17 to #19 |
+| 4 | Network and cloud folders, palette, default app, file tools, tags, sidebar sections, updater | #20 to #24 |
+| 5 | Quick preview, details, ZIP, comics, books, 3D models, MIDI, audio | #25 to #28 |
+| Improvement list, part 1 | Fixes, default app, look, Windows parts, reach, "Later" | #29 to #35 |
+| Improvement list, part 2 | Viewers, file work, finding, arranging, getting around, places and look | #36 to #43 |
+| Fixes A to D | File safety, viewers, list and places, housekeeping | #44 to #47 |
+| Set-aside features and more | Compare, ZIP as a folder, more archives, PDF, fonts, SQLite, Parquet, picture tools, releases page (0.4.0 and 0.5.0) | #48 to #54 |
+| 7 | Views and home, find and compare, workspaces and keys, popups | #55 to #58 |
+| 8 | File, archive, view and viewer leftovers, Mermaid, whole-PC index, cloud places, sync | #59 to #62 |
+| 9 | Space, Time river, Twins, Colour wall, moments | #63 to #65 |
+| 10 | Limits of Phases 8 and 9, admin index helper (0.6.0) | #66, #67 |
+| Office | Office previewers and Perli's own Office readers (0.7.0) | #68 |
+| 11 | Places A and B | #69, #70 (open) |
+
+## How the work is done
+
+- **One branch per piece of work**, named for the topic (`places-a`, `limits-9`). A phase too big to
+  review in one go is split into parts, each stacked on the one before.
+- **Every PR description has the same headings:** Summary, Extras, Evidence, Merge Danger, Hand
+  tests, Known limits. Known limits become the next fix list.
+- **Evidence before review:** `npx tsc --noEmit -p .`, `cargo clippy --all-targets` and `npm test`,
+  all clean, with the counts written in the PR.
+- **Real-app checks:** each phase gets a check set in `scripts/checks/`, run once on a release build
+  at the end of the phase. See `scripts/checks/README.md`.
+- **Budgets:** `budgets.json` sets the gates for installer size, start time, RAM and scroll.
+  `npm run bench` measures them.
+- **Releases** come from a clean `main` with `npm run release -- "notes"`, usually one per phase.

@@ -28,6 +28,8 @@ export interface SavedTab {
   linked?: boolean;
   /** The home page shows in place of the panes. */
   home?: boolean;
+  /** The Games place shows in place of the panes. */
+  games?: boolean;
 }
 
 export interface Session {
@@ -74,6 +76,7 @@ function cleanTab(tab: SavedTab): SavedTab | undefined {
     ...(tab.stacked === true ? { stacked: true } : {}),
     ...(tab.linked === true ? { linked: true } : {}),
     ...(tab.home === true ? { home: true } : {}),
+    ...(tab.games === true && tab.home !== true ? { games: true } : {}),
   };
 }
 

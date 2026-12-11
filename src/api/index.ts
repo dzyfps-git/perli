@@ -496,6 +496,46 @@ export const saveSession = (text: string) => invoke<void>("save_session", { text
 
 export const listPlaces = () => invoke<Places>("list_places");
 
+export type GameLauncher = "steam" | "epic" | "gog" | "xbox";
+
+/** A game a launcher installed, as `src-tauri/src/games.rs` reads it. */
+export interface Game {
+  /** The launcher and its own id, such as `steam:570`. */
+  id: string;
+  launcher: GameLauncher;
+  name: string;
+  /** Where it is installed. */
+  folder: string;
+  /** Bytes on disk, 0 when the launcher doesn't say. */
+  size: number;
+  /** When it was last played, in seconds since 1970, 0 when the launcher doesn't say. */
+  played: number;
+  /** A tall cover picture the launcher keeps. */
+  cover: string | null;
+  /** A wide picture for the top of its details. */
+  hero: string | null;
+  /** A square logo, for launchers with no tall cover. */
+  logo: string | null;
+  /** Where its saves are, only when that is certain. */
+  saves: string | null;
+  shots: string | null;
+  /** A download or an update under way. `total` is 0 when the launcher doesn't say. */
+  busy: { installing: boolean; paused: boolean; done: number; total: number } | null;
+  /** What the uninstall button says, when its launcher can remove it. */
+  remove: string | null;
+  playable: boolean;
+}
+
+export const listGames = () => invoke<Game[]>("list_games");
+/** Starts a game through its own launcher. */
+export const playGame = (id: string) => invoke<void>("play_game", { id });
+/** Hands a game to its launcher to uninstall. Perli never deletes its folder itself. */
+export const removeGame = (id: string) => invoke<void>("remove_game", { id });
+/** A game folder's size, for launchers that don't write it down. */
+export const gameSize = (folder: string) => invoke<number>("game_size", { folder });
+/** Makes the folder a backup of a game's saves goes into, and gives what to copy there. */
+export const gameBackupFolder = (id: string, into: string) => invoke<[string, string[]]>("game_backup_folder", { id, into });
+
 export type CloudKind = "s3" | "oneDrive" | "dropbox" | "google" | "phone" | "webDav" | "ftp" | "sftp";
 
 /** Where a server is and who signs in. Its password or key passphrase stays with Windows. */

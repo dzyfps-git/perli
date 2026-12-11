@@ -10,6 +10,7 @@ mod filedialog;
 mod drag;
 mod folder;
 mod fonts;
+mod games;
 mod git;
 mod index;
 mod journal;
@@ -1344,6 +1345,36 @@ async fn drive_space(path: String) -> Result<places::DriveSpace, String> {
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.message())
+}
+
+/// The games Steam, Epic, GOG and Xbox installed on this PC.
+#[tauri::command]
+async fn list_games() -> Result<Vec<games::Game>, String> {
+    blocking(|| Ok(games::list())).await
+}
+
+/// Starts a game through its own launcher.
+#[tauri::command]
+async fn play_game(id: String) -> Result<(), String> {
+    off_main(move || games::play(&id)).await
+}
+
+/// Hands a game to its launcher to uninstall.
+#[tauri::command]
+async fn remove_game(id: String) -> Result<(), String> {
+    off_main(move || games::remove(&id)).await
+}
+
+/// A game folder's size, for launchers that don't write it down.
+#[tauri::command]
+async fn game_size(folder: PathBuf) -> Result<u64, String> {
+    blocking(move || Ok(games::folder_size(&folder))).await
+}
+
+/// Makes the folder a backup of a game's saves goes into. The copy itself is a job, with undo.
+#[tauri::command]
+async fn game_backup_folder(id: String, into: PathBuf) -> Result<(String, Vec<String>), String> {
+    off_main(move || games::backup_folder(&id, &into)).await
 }
 
 #[tauri::command]
@@ -3281,6 +3312,11 @@ fn main() {
             restore_windows,
             reopen_window,
             list_places,
+            list_games,
+            play_game,
+            remove_game,
+            game_size,
+            game_backup_folder,
             drive_space,
             type_names,
             expand_path,
