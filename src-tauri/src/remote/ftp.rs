@@ -2,7 +2,7 @@
 //! it drops. Paths are under the folder the place opens at, or the one the server signs in to.
 
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::ToSocketAddrs;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,7 +12,7 @@ use suppaftp::list::{File as Listed, ListParser};
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, RustlsConnector, RustlsFtpStream as FtpStream};
 
-use super::{http, join, lock, Item, Server, Service, Tick, STOPPED};
+use super::{http, join, lock, resume, Item, Server, Service, Tick, STOPPED};
 
 const WAIT: Duration = Duration::from_secs(20);
 /// Rows at most a search looks through, as it lists each folder one by one.
@@ -163,9 +163,15 @@ impl Service for Ftp {
         Ok(())
     }
 
-    fn write(&self, folder: &str, name: &str, file: &Path, _replace: Option<&Item>, tick: Tick) -> Result<(), String> {
+    fn write(&self, folder: &str, name: &str, file: &Path, replace: Option<&Item>, tick: Tick) -> Result<(), String> {
         let path = self.full(&join(folder, name));
+        // It goes in under a name of its own and takes the real one at the end, so a send cut off
+        // leaves the file there as it was, and the next send of the same file goes on from there.
+        let part = format!("{path}.perli-part");
         let mut source = File::open(file).map_err(|error| error.to_string())?;
+        let size = source.metadata().map_err(|error| error.to_string())?.len();
+        let port = if self.server.port == 0 { 21 } else { self.server.port };
+        let key = resume::key(&format!("ftp://{}@{}:{port}/{part}", self.server.user, self.server.host.trim()), &source, size);
         let mut open = lock(&self.open);
         let mut stream = match open.take() {
             Some(mut kept) => {
@@ -173,21 +179,49 @@ impl Service for Ftp {
             }
             None => self.connect()?,
         };
-        let mut upload = stream.put_with_stream(&path).map_err(said)?;
+        let landed = resume::load(&key).and_then(|_| stream.size(&part).ok()).map(|landed| landed as u64);
+        let from = landed.filter(|&landed| landed <= size).unwrap_or(0);
+        resume::save(&key, &resume::Session { id: part.clone(), done: from, parts: Vec::new() });
+        source.seek(SeekFrom::Start(from)).map_err(|error| error.to_string())?;
+        let mut upload = if from > 0 { stream.append_with_stream(&part) } else { stream.put_with_stream(&part) }.map_err(said)?;
         let mut buffer = vec![0u8; 256 * 1024];
-        let mut done = 0u64;
-        loop {
-            let read = source.read(&mut buffer).map_err(|error| error.to_string())?;
-            if read == 0 {
-                break;
-            }
-            upload.write_all(&buffer[..read]).map_err(|error| format!("The send broke off: {error}"))?;
-            done += read as u64;
+        let mut done = from;
+        let sent: Result<(), String> = loop {
             if !tick(done) {
-                return Err(STOPPED.into());
+                break Err(STOPPED.into());
             }
+            let read = match source.read(&mut buffer) {
+                Ok(0) => break Ok(()),
+                Ok(read) => read,
+                Err(error) => break Err(error.to_string()),
+            };
+            if let Err(error) = upload.write_all(&buffer[..read]) {
+                break Err(format!("The send broke off: {error}"));
+            }
+            done += read as u64;
+        };
+        if let Err(message) = sent {
+            // A transfer cut off leaves the connection in the middle of it: the next call makes a
+            // new one. Stopped on purpose, the part goes; broken off, it stays to go on from.
+            drop(upload);
+            if message == STOPPED {
+                resume::clear(&key);
+                if let Ok(mut fresh) = self.connect() {
+                    let _ = fresh.rm(&part);
+                    *open = Some(fresh);
+                }
+            }
+            return Err(message);
         }
         upload.finish().map_err(said)?;
+        resume::clear(&key);
+        // RNFR and RNTO land over a file there on most servers; where one refuses, the old goes first.
+        if stream.rename(&part, &path).is_err() {
+            if replace.is_some() {
+                stream.rm(&path).map_err(said)?;
+            }
+            stream.rename(&part, &path).map_err(said)?;
+        }
         *open = Some(stream);
         Ok(())
     }
@@ -212,8 +246,13 @@ impl Service for Ftp {
         self.with(|stream| stream.rename(&from, &to))
     }
 
+    /// FTP has no copy of its own: a copy within the server comes down to this PC and goes back up.
+    fn copies_itself(&self, _renamed: bool) -> bool {
+        false
+    }
+
     fn duplicate(&self, _path: &str, _item: &Item, _folder: &str, _name: &str) -> Result<(), String> {
-        Err("FTP can't copy on the server. Copy it to this PC and back".into())
+        Err(super::NO_SERVER_COPY.into())
     }
 
     fn has_bin(&self) -> bool {
@@ -223,7 +262,7 @@ impl Service for Ftp {
     fn search(&self, folder: &str, text: &str) -> Result<Vec<(String, Item)>, String> {
         let needle = text.to_lowercase();
         let (mut found, mut todo, mut seen) = (Vec::new(), vec![folder.to_string()], 0);
-        // ponytail: walks folder by folder and stops at SEARCH_LIMIT rows; FTP has no search of its own.
+        // FTP has no search of its own: folder by folder, up to SEARCH_LIMIT rows.
         while let Some(path) = todo.pop() {
             for item in self.list(&path)? {
                 seen += 1;
