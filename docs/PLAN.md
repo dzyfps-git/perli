@@ -36,7 +36,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
    - Previous versions: an older copy of a file from restore points or File History. Built as
      part D (see below).
    - Words in pictures: find screenshots and scans by their text, read on the PC by Windows' own
-     OCR. Nothing goes online.
+     OCR. Nothing goes online. Built as part E (see below).
    - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps).
 4. **Phase 15: LaTeX preview.** Skipped in the Office phase.
 5. **Phase 16: Accessibility pass ("PR G").** Deferred since Phase 8 (#62). Space, Twins, compare
@@ -115,6 +115,18 @@ Built on 2026-12-13:
 - Left: files only, not folders. The time shown is when the copy was saved, not when the
   restore point was made. No check set: neither a restore point nor File History can be made up
   for one, so it is a hand test.
+
+## Phase 14 part E: words in pictures
+
+Built on 2026-12-13:
+
+- **Search:** with "Inside files" on, a picture (PNG, JPEG, BMP, GIF, TIFF, WebP, HEIC, up to
+  30 MB) fits when its words hold the text. Windows' own OCR reads them on this PC, in the user's
+  languages; nothing goes online. Each picture is read once: its words are kept in `words.db`
+  with its size and time, and read again only when it changes.
+- **Copy words in it** in a picture's menu (Picture) copies what it says.
+- Left: the first search over a folder of many pictures is slow, as each is read; later ones
+  are quick. Pictures are read only when a search passes them, not ahead of time.
 
 ## Phase 11 part C: games
 

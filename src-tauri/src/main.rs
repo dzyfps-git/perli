@@ -51,6 +51,7 @@ mod thumbs;
 mod unlock;
 mod versions;
 mod watch;
+mod words;
 mod zipped;
 
 use std::collections::HashMap;
@@ -1346,6 +1347,12 @@ async fn drive_space(path: String) -> Result<places::DriveSpace, String> {
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.message())
+}
+
+/// The words in a picture, read on this PC by Windows' OCR. Empty when it shows none.
+#[tauri::command]
+async fn picture_words(path: PathBuf) -> Result<String, String> {
+    blocking(move || words::of_file(&path).ok_or_else(|| "Windows couldn't read words in it. Its OCR needs a language pack with text recognition".to_string())).await
 }
 
 /// Older copies of a file in restore points and File History, newest first.
@@ -3336,6 +3343,7 @@ fn main() {
             reopen_window,
             list_places,
             list_games,
+            picture_words,
             previous_versions,
             open_version,
             save_version,

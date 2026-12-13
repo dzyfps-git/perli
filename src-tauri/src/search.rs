@@ -104,14 +104,20 @@ impl Query {
         self.fit(entry.name()).or_else(|| self.holds(entry, folder).then_some(i32::MIN))
     }
 
-    /// Whether a small text file's content holds the text, in any case. A file in the cloud
-    /// stays there.
+    /// Whether a small text file's content holds the text, in any case, or a picture shows it in
+    /// its words. A file in the cloud stays there.
     fn holds(&self, entry: &Entry, folder: &Path) -> bool {
-        self.inside
-            && !entry.is_dir()
-            && !entry.is_cloud()
-            && entry.size() <= INSIDE_MAX
-            && TEXT_TYPES.contains(&entry.extension_text().as_str())
+        if !self.inside || entry.is_dir() || entry.is_cloud() {
+            return false;
+        }
+        let extension = entry.extension_text();
+        if crate::words::is_picture(&extension) {
+            return entry.size() <= crate::words::MOST_BYTES
+                && crate::words::of(&folder.join(entry.file_name()), entry.size(), entry.modified())
+                    .is_some_and(|words| words.to_lowercase().contains(&self.text));
+        }
+        entry.size() <= INSIDE_MAX
+            && TEXT_TYPES.contains(&extension.as_str())
             && std::fs::read(folder.join(entry.file_name()))
                 .is_ok_and(|bytes| crate::preview::searchable(&bytes).to_lowercase().contains(&self.text))
     }

@@ -528,6 +528,9 @@ export interface Game {
   playable: boolean;
 }
 
+/** The words in a picture, read on this PC by Windows' own OCR. */
+export const pictureWords = (path: string) => invoke<string>("picture_words", { path });
+
 /** An older copy of a file that Windows kept. */
 export interface Version {
   copy: string;
