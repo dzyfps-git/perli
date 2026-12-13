@@ -135,7 +135,7 @@ Built on 2026-12-13:
 
 - **Share** in a file's or folder's menu, and as a command for the palette and keys: Windows'
   own Share sheet over Perli's window, with Nearby Sharing, Phone Link, Mail and any app that
-  takes files. What is inside a ZIP is taken out first, as for Windows' menu.
+  takes files.
 - Left: Live cloud changes, the last idea of Phase 14, waits on the app registrations.
 
 ## Phase 11 part C: games
