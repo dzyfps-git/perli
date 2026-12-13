@@ -158,6 +158,15 @@ pub trait Service: Send + Sync {
     fn moves_itself(&self) -> bool {
         true
     }
+    /// Every file and folder below `folder`, each with the folder it is in, when the service gives
+    /// them all in one listing. `None` where it lists one folder at a time.
+    fn everything(&self, _folder: &str) -> Option<Result<Vec<(String, Item)>, String>> {
+        None
+    }
+    /// This place as S3, for a copy between two buckets of one account.
+    fn as_s3(&self) -> Option<&s3::S3> {
+        None
+    }
     /// Whether a delete can be undone.
     fn has_bin(&self) -> bool;
     fn thumbnail(&self, _path: &str, _item: &Item, _edge: u32) -> Result<Option<Vec<u8>>, String> {
@@ -908,6 +917,17 @@ pub fn bring_back(path: &Path, version: &str) -> Result<(), String> {
 }
 
 /// Files of a place whose names hold `text`, as shown paths with what is known of each.
+/// Every file and folder below `folder`, as Perli shows their paths, when its service lists them
+/// all at once. `None` for one that lists one folder at a time, or a path in no cloud place.
+pub fn everything(folder: &Path) -> Option<Result<Vec<(PathBuf, Item)>, String>> {
+    let at = match at(folder)? {
+        Ok(at) => at,
+        Err(message) => return Some(Err(message)),
+    };
+    let found = at.service.everything(&at.inner)?;
+    Some(found.map(|found| found.into_iter().map(|(parent, item)| (at.shown(&join(&parent, &item.name)), item)).collect()))
+}
+
 pub fn search(folder: &Path, text: &str) -> Result<Vec<(PathBuf, Item)>, String> {
     let at = at(folder).ok_or("Not in a cloud place")??;
     let found = at.service.search(&at.inner, text)?;

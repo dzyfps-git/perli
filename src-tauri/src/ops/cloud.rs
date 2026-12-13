@@ -211,12 +211,15 @@ impl Run<'_> {
                 };
                 let whole = match spot {
                     Spot::Local(folder) => self.download(&from, &item, folder, &name, true)?,
-                    Spot::Cloud(to) => {
-                        // Between two places, it comes down here first and goes up from here.
-                        let Some(here) = self.attempt(source, None, |_| crate::zipped::real(source).map_err(failed))? else { return Ok(()) };
-                        let folder = to.inner.clone();
-                        self.upload(&here, to, &folder, &name, true)?
-                    }
+                    Spot::Cloud(to) => match self.across(&from, &item, to, &name)? {
+                        Some(whole) => whole,
+                        None => {
+                            // Between two places, it comes down here first and goes up from here.
+                            let Some(here) = self.attempt(source, None, |_| crate::zipped::real(source).map_err(failed))? else { return Ok(()) };
+                            let folder = to.inner.clone();
+                            self.upload(&here, to, &folder, &name, true)?
+                        }
+                    },
                 };
                 if moving && whole {
                     // Only what went over goes: a folder that changed while it moved stays as well.
@@ -245,6 +248,30 @@ impl Run<'_> {
                 }
             }
         }
+    }
+
+    /// A copy between two buckets of one S3 account, made by the service, so nothing comes down
+    /// here. Only into a name that is free: anything that asks first goes the usual way. `None`
+    /// when it isn't such a copy; else whether all of it went.
+    fn across(&mut self, from: &At, item: &Item, to: &At, name: &str) -> Flow<Option<bool>> {
+        let (Some(source), Some(target)) = (from.service.as_s3(), to.service.as_s3()) else { return Ok(None) };
+        if !target.same_account(source) {
+            return Ok(None);
+        }
+        let free = remote::listed(to, &to.inner, true).is_ok_and(|items| !items.iter().any(|there| there.name.eq_ignore_ascii_case(name)));
+        if !free {
+            return Ok(None);
+        }
+        let shown = from.shown(&from.inner);
+        self.add_total(0, item.size);
+        let base = self.progress.bytes;
+        let done = self.attempt(&shown, None, |_| target.copy_across(source, &from.inner, item, &to.inner, name).map_err(failed))?;
+        self.progress.bytes = base + item.size;
+        if done.is_none() {
+            return Ok(Some(false));
+        }
+        self.done.push(Done::Created { path: to.shown(&remote::join(&to.inner, name)) });
+        Ok(Some(true))
     }
 
     /// A move or copy within one place, made by the service itself.
