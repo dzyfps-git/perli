@@ -1,7 +1,9 @@
 import { createEffect, createResource, createSignal, For, on, Show } from "solid-js";
 import { fetchPictureFile, filetimeToMs, type Answer, type Facts, type Question, type Thumb } from "../../api";
 import { formatSize } from "../../ui/format";
+import { ariaKeys } from "../keys/keybinds";
 import { baseName } from "../navigation/path";
+import { doneText } from "./doneText";
 import type { JobCard, Jobs } from "./jobs";
 import { formatSeconds, fraction, secondsLeft, speedLine } from "./progress";
 import "./fileops.css";
@@ -9,6 +11,7 @@ import "./fileops.css";
 const ICON_PAUSE = "";
 const ICON_RESUME = "";
 const ICON_CLOSE = "";
+const ICON_DONE = "\uE73E";
 const KEPT_SHOWN = 5;
 
 const LABELS: Record<Answer, string> = {
@@ -139,7 +142,49 @@ export function Prompt(props: { question: Question; onAnswer: (answer: Answer, a
   );
 }
 
+/**
+ * A job that ended with nothing left to read: one small line in the corner with what it did,
+ * Undo while it is the newest step, and a close. It folds away by itself.
+ */
+function Brief(props: { card: JobCard; jobs: Jobs }) {
+  const { card, jobs } = props;
+  const ended = () => card.ended!;
+  const text = () => doneText(card.title, ended().note, !ended().done);
+  return (
+    <section class="job job-brief" classList={{ "job-leaving": card.leaving }} aria-label={text()}>
+      <Show when={ended().done}>
+        <span class="job-brief-tick" aria-hidden="true">
+          {ICON_DONE}
+        </span>
+      </Show>
+      <span class="job-brief-text">{text()}</span>
+      <Show when={jobs.canUndo(card)}>
+        <button
+          class="job-brief-undo"
+          aria-label={jobs.undoText() ? `Undo: ${jobs.undoText()}` : "Undo"}
+          aria-keyshortcuts={ariaKeys("undo")}
+          onClick={() => jobs.undo(card)}
+        >
+          Undo
+        </button>
+      </Show>
+      <button class="job-icon job-brief-close" aria-label="Close" onClick={() => jobs.close(card.id)}>
+        {ICON_CLOSE}
+      </button>
+    </section>
+  );
+}
+
+/** A job's card, or its one small line once there is nothing more to read. */
 function Card(props: { card: JobCard; jobs: Jobs }) {
+  return (
+    <Show when={props.card.ended?.brief} fallback={<Full card={props.card} jobs={props.jobs} />}>
+      <Brief card={props.card} jobs={props.jobs} />
+    </Show>
+  );
+}
+
+function Full(props: { card: JobCard; jobs: Jobs }) {
   const { card, jobs } = props;
   const shownKept = () => card.ended?.kept.slice(0, KEPT_SHOWN) ?? [];
   const keptCount = () => card.ended?.kept.length ?? 0;

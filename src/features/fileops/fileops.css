@@ -285,9 +285,59 @@
 
 
 .job-icon:focus-visible,
-.job-choice:focus-visible {
+.job-choice:focus-visible,
+.job-brief-undo:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* A job that ended with nothing more to say: one line, only as wide as its words. */
+.job.job-brief {
+  display: flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-1);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border-radius: var(--radius-large);
+}
+
+.job-brief-tick {
+  flex: none;
+  color: var(--success);
+  font-family: var(--font-icons);
+  font-size: 12px;
+}
+
+.job-brief-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Undo is a word in the accent, not a button box, so the line stays light. */
+.job-brief-undo {
+  flex: none;
+  height: var(--row-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  transition: background var(--motion);
+}
+
+.job-brief-undo:hover {
+  background: var(--surface-hover);
+}
+
+.job-brief-close {
+  color: var(--text-muted);
 }
 
 .confirm-summary {
