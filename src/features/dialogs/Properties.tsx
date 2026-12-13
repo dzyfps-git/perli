@@ -5,14 +5,18 @@ import {
   fetchPictureFile,
   itemFacts,
   measurePaths,
+  openVersion,
   pathChecksum,
   pathProperties,
   pathUsers,
+  previousVersions,
+  saveVersion,
   setAttributes,
   setTag,
   type ItemFacts,
   type Share,
   type ShellTarget,
+  type Version,
 } from "../../api";
 import { Switch } from "../../ui/Controls";
 import { formatSize } from "../../ui/format";
@@ -20,7 +24,7 @@ import { openSheet } from "../../ui/sheet";
 import { Checksum } from "../preview/Checksum";
 import { draw } from "../preview/QuickPreview";
 import { refreshTags, tagColor, tags } from "../tags/tags";
-import { contents, counted, detailsText, nameOf, parentOf } from "./parts";
+import { contents, counted, detailsText, nameOf, parentOf, versionName } from "./parts";
 import "../settings/settings.css";
 import "../fileops/fileops.css";
 import "../preview/preview.css";
@@ -58,11 +62,14 @@ function runningTo(target: () => number | undefined) {
 
 /**
  * Perli's own Properties: what a file, folder, drive or a whole selection is, how big, when it
- * changed, what opens it and what holds it open. Read-only and hidden change here. Security,
- * sharing and older versions stay with Windows' window, one button away.
+ * changed, what opens it and what holds it open. Read-only and hidden change here, and a file's
+ * older versions open or are saved beside it. Security and sharing stay with Windows' window,
+ * one button away.
  */
 export function Properties(props: {
   target: ShellTarget;
+  /** Opens on a file's older versions. */
+  versions?: boolean;
   /** Opens the app picker for these files. */
   onPickApp: (paths: string[]) => void;
   /** Windows' own Properties window for the same thing, by path once known. */
@@ -77,6 +84,8 @@ export function Properties(props: {
   const [common, setCommon] = createSignal<number[]>([]);
   /** A checksum reads the whole file, so it waits until its part is opened. */
   const [moreOpen, setMoreOpen] = createSignal(false);
+  /** Looking for older versions reads every restore point, so it waits until its part is opened. */
+  const [versionsOpen, setVersionsOpen] = createSignal(!!props.versions);
   let dialog!: HTMLDialogElement;
   let done!: HTMLButtonElement;
   let close!: ReturnType<typeof openSheet>;
@@ -109,6 +118,10 @@ export function Properties(props: {
   const [more] = createResource(
     () => (alone() ? first() : undefined),
     (path) => pathProperties(path).catch((): [string, string, string][] => []),
+  );
+  const [versions] = createResource(
+    () => (versionsOpen() && isFile() ? first() : undefined),
+    (path) => previousVersions(path).catch((): Version[] => []),
   );
   const bytes = runningTo(() => measured()?.bytes);
   const items = runningTo(() => measured()?.items);
@@ -170,6 +183,29 @@ export function Properties(props: {
       await setTag(lasting(), id, on);
       setCommon(on ? [...common(), id] : common().filter((tag) => tag !== id));
       setFailure(undefined);
+      props.onChanged();
+    } catch (reason) {
+      setFailure(String(reason));
+    }
+  }
+
+  /** The version's own name, with when it was saved, so it can't be taken for the file now. */
+  const nameFor = (version: Version) => versionName(nameOf(first()), new Date(version.modified ?? Date.now()));
+
+  async function openOlder(version: Version) {
+    try {
+      await openVersion(version.copy, nameFor(version));
+      setFailure(undefined);
+    } catch (reason) {
+      setFailure(String(reason));
+    }
+  }
+
+  async function saveOlder(version: Version) {
+    try {
+      const saved = await saveVersion(version.copy, parentOf(first())!, nameFor(version));
+      setFailure(undefined);
+      setCopied(`Saved as ${nameOf(saved)}`);
       props.onChanged();
     } catch (reason) {
       setFailure(String(reason));
@@ -336,6 +372,43 @@ export function Properties(props: {
                     <Checksum wait={found.onlineOnly} compute={(algorithm) => pathChecksum(first(), algorithm)} />
                   </Show>
                 </dl>
+              </details>
+            </Show>
+            <Show when={isFile()}>
+              <details
+                ref={(part) => props.versions && requestAnimationFrame(() => part.scrollIntoView({ block: "nearest" }))}
+                class="properties-more"
+                open={versionsOpen()}
+                onToggle={(event) => setVersionsOpen(event.currentTarget.open)}
+              >
+                <summary>Older versions</summary>
+                <Show when={versions()} keyed fallback={<p class="properties-versions-note">Looking in restore points and File History…</p>}>
+                  {(found) => (
+                    <Show
+                      when={found.length > 0}
+                      fallback={<p class="properties-versions-note">No older versions. Windows keeps them in restore points and File History when they are on.</p>}
+                    >
+                      <ul class="properties-versions" aria-label="Older versions">
+                        <For each={found}>
+                          {(version) => (
+                            <li class="properties-version">
+                              <span class="properties-version-when">{when(version.modified) ?? "Unknown time"}</span>
+                              <span class="properties-version-facts">
+                                {formatSize(version.size)} · {version.from === "restorePoint" ? "Restore point" : "File History"}
+                              </span>
+                              <button class="details-button" aria-label={`Open the version from ${when(version.modified) ?? "an unknown time"}`} onClick={() => openOlder(version)}>
+                                Open
+                              </button>
+                              <button class="details-button" aria-label={`Save a copy of the version from ${when(version.modified) ?? "an unknown time"}`} onClick={() => saveOlder(version)}>
+                                Save a copy
+                              </button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                  )}
+                </Show>
               </details>
             </Show>
             <Show when={failure()}>

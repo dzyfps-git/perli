@@ -14,6 +14,7 @@ import {
   shareText,
   slideOf,
   stemEnd,
+  versionName,
   withExtension,
   withShare,
 } from "./parts.ts";
@@ -106,4 +107,11 @@ test("typed text is a place when it has a slash or a drive, and types fit by ext
   assert.ok(!fitsTypes("a.txt", ["json"]));
   assert.ok(!fitsTypes("json", ["json"]));
   assert.ok(fitsTypes("a.txt", undefined));
+});
+
+test("an older version is named for when it was saved", () => {
+  const saved = new Date(2026, 11, 1, 9, 5);
+  assert.equal(versionName("Plan.docx", saved), "Plan (2026-12-01 09.05).docx");
+  assert.equal(versionName("notes", saved), "notes (2026-12-01 09.05)");
+  assert.equal(versionName(".env", saved), ".env (2026-12-01 09.05)");
 });

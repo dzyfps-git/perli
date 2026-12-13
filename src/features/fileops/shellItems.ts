@@ -54,7 +54,7 @@ export function createShellItems(
   jobs: Jobs,
   actions: FileActions,
   /** Perli's own sheets, which the app shows. */
-  sheets: { properties: (target: ShellTarget, at: Point) => void; pickApp: (paths: string[]) => void },
+  sheets: { properties: (target: ShellTarget, at: Point, versions?: boolean) => void; pickApp: (paths: string[]) => void },
 ) {
   const report = (failure: unknown) => jobs.report(failure);
 
@@ -125,8 +125,9 @@ export function createShellItems(
     return selection && { kind: "rows", selection };
   }
 
-  const propertiesOf = (target: ShellTarget | undefined, at: Point) => {
-    if (target) sheets.properties(target, at);
+  /** `versions` opens the sheet on a file's older versions. */
+  const propertiesOf = (target: ShellTarget | undefined, at: Point, versions?: boolean) => {
+    if (target) sheets.properties(target, at, versions);
   };
 
   /** The paths behind the rows, which the app picker keeps while the folder reloads. */
@@ -294,6 +295,9 @@ export function createShellItems(
         },
         ...(folder ? terminalItems(folder) : []),
         { label: "What's using this?", action: () => withRows(view, whoIsUsing) },
+        ...(!folder && actions.selected(view)?.rows.length === 1
+          ? [{ label: "Older versions", action: () => propertiesOf(ofRows(view), at, true) }]
+          : []),
         { label: "Properties", action: () => propertiesOf(ofRows(view), at) },
         moreItem(() => ofRows(view), at),
         { label: "Classic Windows menu", action: () => showMore(view, ofRows(view), at, verbs) },

@@ -33,7 +33,8 @@ Hand testing happens once, at the very end, so nothing waits on it.
    - Office leftovers: old RC4 passwords (97 to 2003), sheets past 5,000 rows that load as you
      scroll. Built as part C (see below).
    - Live cloud changes from each service's change feed. Waits on the app registrations.
-   - Previous versions: an older copy of a file from restore points or File History.
+   - Previous versions: an older copy of a file from restore points or File History. Built as
+     part D (see below).
    - Words in pictures: find screenshots and scans by their text, read on the PC by Windows' own
      OCR. Nothing goes online.
    - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps).
@@ -101,6 +102,19 @@ Built on 2026-12-13:
   still work over the whole sheet.
 - Left: a .ppt under a password, and a .doc under Word's old XOR "obfuscation", are still
   refused.
+
+## Phase 14 part D: previous versions
+
+Built on 2026-12-13:
+
+- **Older versions** in a file's menu, and as a part of Properties: each older copy Windows kept,
+  newest first, from restore points (the volume's shadow copies) and File History. A copy that is
+  the same as the file now, or as a newer copy, shows once.
+- **Open** opens a read-only copy in its app. **Save a copy** puts it beside the file, named for
+  when it was saved: "Plan (2026-12-01 09.05).docx". Nothing replaces the file itself.
+- Left: files only, not folders. The time shown is when the copy was saved, not when the
+  restore point was made. No check set: neither a restore point nor File History can be made up
+  for one, so it is a hand test.
 
 ## Phase 11 part C: games
 
