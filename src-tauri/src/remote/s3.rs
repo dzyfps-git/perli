@@ -321,11 +321,35 @@ impl S3 {
         }
     }
 
+    /// Every key under `prefix` with what its listing says of it, in one listing of pages, up to
+    /// `MOST_SEARCHED` keys.
+    fn flat(&self, prefix: &str) -> Result<Vec<HashMap<String, String>>, String> {
+        let mut found = Vec::new();
+        let mut token = String::new();
+        loop {
+            let mut query = vec![("list-type", "2".to_string()), ("prefix", prefix.to_string())];
+            if !token.is_empty() {
+                query.push(("continuation-token", token.clone()));
+            }
+            let xml = self.text(Method::GET, "", &query, &[], None)?;
+            found.extend(records(&xml, "Contents"));
+            match first(&xml, "NextContinuationToken") {
+                Some(next) if first(&xml, "IsTruncated").as_deref() == Some("true") && found.len() < MOST_SEARCHED => token = next,
+                _ => return Ok(found),
+            }
+        }
+    }
+
     /// A copy made by the service: in one request up to 5 GB, in parts past that. With an `etag`,
     /// every request copies only that content, so a key written to meanwhile fails the copy and
     /// never gives one of parts from two versions.
     fn copy_key(&self, from: &str, to: &str, version: Option<&str>, size: u64, etag: &str) -> Result<(), String> {
-        let mut source = format!("/{}/{}", self.setup.bucket, encode_path(from));
+        self.copy_key_from(&self.setup.bucket, from, to, version, size, etag)
+    }
+
+    /// `copy_key` from a key in `bucket`, which may be another bucket of the same account.
+    fn copy_key_from(&self, bucket: &str, from: &str, to: &str, version: Option<&str>, size: u64, etag: &str) -> Result<(), String> {
+        let mut source = format!("/{bucket}/{}", encode_path(from));
         if let Some(version) = version {
             source.push_str(&format!("?versionId={}", encode(version)));
         }
@@ -374,6 +398,29 @@ impl S3 {
     fn etag_of(&self, key: &str) -> Result<String, String> {
         let response = self.send(Method::HEAD, key, &[], &[], None)?;
         Ok(response.headers().get("etag").and_then(|value| value.to_str().ok()).unwrap_or_default().to_string())
+    }
+
+    /// Whether `other` is another bucket this place's key can copy from, on the same service: then
+    /// a copy between them is made by the service, and nothing passes through this PC.
+    pub fn same_account(&self, other: &S3) -> bool {
+        let endpoint = |s3: &S3| s3.setup.endpoint.trim_end_matches('/').to_lowercase();
+        endpoint(self) == endpoint(other)
+            && self.setup.key_id == other.setup.key_id
+            && self.setup.region.eq_ignore_ascii_case(&other.setup.region)
+            && self.setup.bucket != other.setup.bucket
+    }
+
+    /// Copies a file, or each key of a folder, from `source`'s bucket into `folder` here as `name`,
+    /// made by the service.
+    pub fn copy_across(&self, source: &S3, path: &str, item: &Item, folder: &str, name: &str) -> Result<(), String> {
+        let to = join(folder, name);
+        if item.folder {
+            self.make_folder(folder, name)?;
+        }
+        for (from, into, size, etag) in source.under(path, item, &to)? {
+            self.copy_key_from(&source.setup.bucket, &from, &into, None, size, &etag)?;
+        }
+        Ok(())
     }
 
     /// Copies a file, or each key of a folder, as listed. Gives what it copied.
@@ -462,11 +509,56 @@ fn class_name(class: &str) -> String {
     .to_string()
 }
 
+/// Each file of a flat listing under `prefix`, and each folder its keys go through, with the
+/// folder each is in, inside the place. A key ending in `/` is a folder made empty.
+fn everything_of(prefix: &str, records: Vec<HashMap<String, String>>) -> Vec<(String, Item)> {
+    let mut folders = std::collections::BTreeSet::new();
+    let mut found = Vec::new();
+    for fields in records {
+        let key = fields.get("Key").cloned().unwrap_or_default();
+        let Some(inner) = key.get(prefix.len()..).filter(|inner| !inner.is_empty()) else { continue };
+        let parts: Vec<&str> = inner.split('/').collect();
+        let (last, through) = parts.split_last().unwrap_or((&"", &[]));
+        for depth in 1..=through.len() {
+            folders.insert(through[..depth].join("/"));
+        }
+        if last.is_empty() {
+            continue;
+        }
+        let (note, cold) = class_of(&fields);
+        let parent = key[..key.len() - last.len()].trim_end_matches('/').to_string();
+        found.push((
+            parent,
+            Item {
+                name: last.to_string(),
+                folder: false,
+                size: fields.get("Size").and_then(|size| size.parse().ok()).unwrap_or(0),
+                modified: fields.get("LastModified").map_or(0, |time| super::ticks_from_text(time)),
+                version: fields.get("ETag").cloned().unwrap_or_default(),
+                id: key.clone(),
+                note,
+                cold,
+            },
+        ));
+    }
+    let base = prefix.trim_end_matches('/');
+    for folder in folders {
+        let (inside, name) = folder.rsplit_once('/').unwrap_or(("", &folder));
+        let parent = [base, inside].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("/");
+        found.push((parent, Item { name: name.to_string(), folder: true, ..Item::default() }));
+    }
+    found
+}
+
 fn prefix_of(folder: &str) -> String {
     if folder.is_empty() { String::new() } else { format!("{folder}/") }
 }
 
 impl Service for S3 {
+    fn as_s3(&self) -> Option<&S3> {
+        Some(self)
+    }
+
     fn list(&self, folder: &str) -> Result<Vec<Item>, String> {
         let prefix = prefix_of(folder);
         let mut items = Vec::new();
@@ -586,6 +678,10 @@ impl Service for S3 {
             .collect())
     }
 
+    fn everything(&self, folder: &str) -> Option<Result<Vec<(String, Item)>, String>> {
+        Some(self.flat(&prefix_of(folder)).map(|records| everything_of(&prefix_of(folder), records)))
+    }
+
     fn space(&self) -> Result<Option<(u64, u64)>, String> {
         Ok(Some((self.keys("")?.iter().map(|(_, size, _)| size).sum(), 0)))
     }
@@ -691,6 +787,41 @@ mod tests {
     }
 
     /// Amazon's own worked example of signing a GET of part of an object.
+    #[test]
+    fn a_flat_listing_gives_every_file_and_each_folder_once() {
+        let key = |key: &str, size: &str| HashMap::from([("Key".to_string(), key.to_string()), ("Size".to_string(), size.to_string())]);
+        let found = everything_of("photos/", vec![key("photos/", "0"), key("photos/2024/a.jpg", "10"), key("photos/2024/trip/b.jpg", "20"), key("photos/c.jpg", "5"), key("photos/empty/", "0")]);
+        let mut shown: Vec<(String, String, bool, u64)> = found.into_iter().map(|(parent, item)| (parent, item.name, item.folder, item.size)).collect();
+        shown.sort();
+        assert_eq!(
+            shown,
+            [
+                ("photos".to_string(), "2024".to_string(), true, 0),
+                ("photos".to_string(), "c.jpg".to_string(), false, 5),
+                ("photos".to_string(), "empty".to_string(), true, 0),
+                ("photos/2024".to_string(), "a.jpg".to_string(), false, 10),
+                ("photos/2024".to_string(), "trip".to_string(), true, 0),
+                ("photos/2024/trip".to_string(), "b.jpg".to_string(), false, 20),
+            ]
+        );
+        assert_eq!(everything_of("", vec![key("top.txt", "1")])[0].0, "", "a file at the top of the bucket");
+    }
+
+    #[test]
+    fn two_buckets_of_one_key_on_one_service_copy_between_them_there() {
+        let bucket = |endpoint: &str, bucket: &str, key: &str| {
+            S3::new(
+                Setup { preset: "aws".into(), endpoint: endpoint.into(), region: "eu-west-1".into(), bucket: bucket.into(), path_style: false, key_id: key.into() },
+                "secret".into(),
+            )
+        };
+        let photos = bucket("https://s3.eu-west-1.amazonaws.com", "photos", "AKIA1");
+        assert!(photos.same_account(&bucket("https://S3.eu-west-1.amazonaws.com/", "backup", "AKIA1")));
+        assert!(!photos.same_account(&bucket("https://s3.eu-west-1.amazonaws.com", "photos", "AKIA1")), "one bucket is one place");
+        assert!(!photos.same_account(&bucket("https://s3.eu-west-1.amazonaws.com", "backup", "AKIA2")), "another key may not read this one");
+        assert!(!photos.same_account(&bucket("https://r2.example.com", "backup", "AKIA1")), "another service can't copy from this one");
+    }
+
     #[test]
     fn a_request_is_signed_as_amazon_signs_it() {
         let signing = Signing {

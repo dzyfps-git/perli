@@ -29,7 +29,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
 3. **Phase 14: new tools and old limits** (chosen 2026-12-13):
    - More launchers: EA app, Ubisoft Connect, Battle.net. Built as part A (see below).
    - Cloud limits: S3 copies between buckets stay on the server, Dropbox folders over 2,000 files
-     list in full, an "every file" cloud search goes further.
+     list in full, an "every file" cloud search goes further. Built as part B (see below).
    - Office leftovers: old RC4 passwords (97 to 2003), sheets past 5,000 rows that load as you
      scroll.
    - Live cloud changes from each service's change feed. Waits on the app registrations.
@@ -75,6 +75,19 @@ Built on 2026-12-13:
 - Uninstall goes to Windows Settings for all three. A folder two launchers claim stays with the
   first (Steam or Epic before EA), so a game is listed once.
 - Left: covers for these three (none keeps one Perli can read without signing in).
+
+## Phase 14 part B: cloud limits
+
+Built on 2026-12-13:
+
+- **S3 between buckets:** a copy or move between two buckets on the same service, with the same
+  key, is made by the service (`x-amz-copy-source` from the other bucket), in parts past 5 GB.
+  Only into a free name; a name already there takes the old way, through this PC, which asks.
+- **"Every file" in the cloud:** S3 and Dropbox list everything below a folder in one listing of
+  pages (up to 100,000 keys on S3), so the search no longer stops at 400 folders or 20 s there.
+  OneDrive, Google Drive, WebDAV, FTP and SFTP still walk.
+- Left: Undo of a deleted Dropbox folder still stops at 2,000 files. Dropbox has no way to bring
+  back a folder in one go, and it can't be tried until Dropbox is registered.
 
 ## Phase 11 part C: games
 

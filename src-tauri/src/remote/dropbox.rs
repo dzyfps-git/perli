@@ -176,6 +176,21 @@ impl Dropbox {
 }
 
 impl Service for Dropbox {
+    fn everything(&self, folder: &str) -> Option<Result<Vec<(String, Item)>, String>> {
+        if folder == SHARED || folder.starts_with(&format!("{SHARED}/")) {
+            return None;
+        }
+        let top = path_of(folder).to_lowercase();
+        Some(self.entries("files/list_folder", json!({ "path": path_of(folder), "recursive": true, "limit": 2000, "include_non_downloadable_files": true })).map(|values| {
+            values
+                .iter()
+                // The folder asked for comes back too, as its own first entry.
+                .filter(|value| value[".tag"] != "deleted" && value["path_lower"].as_str() != Some(top.as_str()))
+                .map(|value| (parent_of_display(value), item_of(value)))
+                .collect()
+        }))
+    }
+
     fn list(&self, folder: &str) -> Result<Vec<Item>, String> {
         if folder == SHARED {
             return Ok(self.entries("sharing/list_received_files", json!({ "limit": 300 }))?.iter().map(item_of).collect());

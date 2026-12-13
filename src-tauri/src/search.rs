@@ -537,7 +537,18 @@ fn in_cloud(shown: &Path, asked: &Asked) -> Result<Found> {
         let rows = list(shown).map_err(failed)?;
         rows.into_iter().map(|(item, kept)| (shown.join(&item.name), item, kept)).collect()
     } else if query.every_file {
-        walked(shown, list).map_err(failed)?
+        // A service that lists all of it at once does so in a few requests, past any walk's end.
+        match crate::remote::everything(shown) {
+            Some(all) => all
+                .map_err(failed)?
+                .into_iter()
+                .map(|(path, item)| {
+                    let kept = crate::remote::is_offline(&path);
+                    (path, item, kept)
+                })
+                .collect(),
+            None => walked(shown, list).map_err(failed)?,
+        }
     } else {
         let found = crate::remote::search(shown, &asked.query).map_err(failed)?;
         found.into_iter().map(|(path, item)| {
