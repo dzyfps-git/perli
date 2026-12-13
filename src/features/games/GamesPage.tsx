@@ -91,7 +91,7 @@ function Cover(props: { game: Game; wide?: boolean }) {
 }
 
 /**
- * The Games place: every game Steam, Epic, GOG and Xbox installed, as a wall of covers, with
+ * The Games place: every game a launcher installed, as a wall of covers, with
  * the chosen one's details beside it. Play and uninstall go through the game's own launcher.
  */
 export function GamesPage(props: {
@@ -269,7 +269,7 @@ export function GamesPage(props: {
                   fallback={
                     <>
                       <strong>No games found</strong>
-                      <span>Perli looks for games installed by Steam, Epic, GOG Galaxy and the Xbox app.</span>
+                      <span>Perli looks for games installed by Steam, Epic, GOG Galaxy, the Xbox app, the EA app, Ubisoft Connect and Battle.net.</span>
                     </>
                   }
                 >

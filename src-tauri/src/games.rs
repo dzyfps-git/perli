@@ -1,6 +1,7 @@
-//! Games installed through Steam, Epic, GOG and Xbox, read from the files and registry keys each
-//! launcher already keeps on this PC. Nothing is fetched. A game is only ever started or removed
-//! through its own launcher, never by Perli changing its files.
+//! Games installed through Steam, Epic, GOG, Xbox, the EA app, Ubisoft Connect and Battle.net,
+//! read from the files and registry keys each launcher already keeps on this PC. Nothing is
+//! fetched. A game is only ever started or removed through its own launcher, or Windows' own
+//! uninstall list, never by Perli changing its files.
 
 use std::collections::HashMap;
 use std::fs;
@@ -43,6 +44,9 @@ pub enum Launcher {
     Epic,
     Gog,
     Xbox,
+    Ea,
+    Ubisoft,
+    Battlenet,
 }
 
 /// A download or an update under way, as far as its launcher has written it down.
@@ -180,7 +184,18 @@ fn this_pcs_games(spots: &SaveSpots) -> Vec<Game> {
     }
     games.extend(gog_games(spots));
     games.extend(xbox_games(spots));
-    games
+    let programs = installed_programs();
+    games.extend(ea_games(&programs, spots));
+    games.extend(ubisoft_games(&programs, spots));
+    games.extend(battle_net_games(&programs, spots));
+    first_of_each_folder(games)
+}
+
+/// One game per folder: a game Steam or Epic installed may also look like the EA app's, and the
+/// launcher found first, which installed it, keeps it.
+fn first_of_each_folder(games: Vec<Game>) -> Vec<Game> {
+    let mut seen = std::collections::HashSet::new();
+    games.into_iter().filter(|game| seen.insert(game.folder.trim_end_matches('\\').to_lowercase())).collect()
 }
 
 /// Starts a game through its launcher. Only what Perli found itself is started, never a path
@@ -956,6 +971,230 @@ fn xbox_game(folder_name: &str, content: &Path, xml: &str, spots: &SaveSpots) ->
     })
 }
 
+// --- EA app, Ubisoft Connect and Battle.net ------------------------------------------------------
+
+/// What Windows' list of installed programs says about one, from its uninstall key.
+#[derive(Default, Debug, Clone)]
+struct Installed {
+    name: String,
+    folder: String,
+    uninstall: String,
+}
+
+const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+const UNINSTALL_32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+
+/// Every program Windows lists as installed, for this PC and this account, by its key's name.
+fn installed_programs() -> Vec<(String, Installed)> {
+    let mut found = Vec::new();
+    for (root, key) in [(HKEY_LOCAL_MACHINE, UNINSTALL), (HKEY_LOCAL_MACHINE, UNINSTALL_32), (HKEY_CURRENT_USER, UNINSTALL)] {
+        for name in registry::subkeys(root, key) {
+            let path = format!(r"{key}\{name}");
+            let read = |value: &str| registry::read_text(root, &path, Some(value)).unwrap_or_default();
+            let program = Installed { name: read("DisplayName"), folder: read("InstallLocation"), uninstall: read("UninstallString") };
+            if !program.name.is_empty() {
+                found.push((name, program));
+            }
+        }
+    }
+    found
+}
+
+/// Games the EA app installed: each keeps `__Installer\installerdata.xml`, whose content ids
+/// start it through the EA app. A game Steam or Epic installed has one too, and is left to them.
+fn ea_games(programs: &[(String, Installed)], spots: &SaveSpots) -> Vec<Game> {
+    programs
+        .iter()
+        .filter(|(_, program)| !program.folder.is_empty())
+        .filter_map(|(_, program)| {
+            let xml = fs::read_to_string(Path::new(&program.folder).join(r"__Installer\installerdata.xml")).ok()?;
+            ea_game(program, &xml, spots)
+        })
+        .collect()
+}
+
+fn ea_game(program: &Installed, xml: &str, spots: &SaveSpots) -> Option<Game> {
+    let ids = ea_content_ids(xml);
+    if ids.is_empty() {
+        return None;
+    }
+    let folder = program.folder.trim_end_matches('\\').to_string();
+    let folder_name = Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    Some(Game {
+        id: format!("ea:{}", ids[0]),
+        launcher: Launcher::Ea,
+        size: 0,
+        played: 0,
+        cover: None,
+        hero: None,
+        logo: None,
+        saves: spots.of(&[&program.name, &folder_name]).map(|saves| saves.to_string_lossy().into_owned()),
+        shots: None,
+        captures: None,
+        busy: None,
+        remove: Some("Uninstall in Windows Settings".into()),
+        playable: true,
+        play: Some(Start::Link(format!("origin2://game/launch?offerIds={}", ids.join(",")))),
+        removal: Some(Start::Link("ms-settings:appsfeatures".into())),
+        folder,
+        name: program.name.clone(),
+    })
+}
+
+/// The content ids an EA game's `installerdata.xml` lists, in order, each once.
+fn ea_content_ids(xml: &str) -> Vec<String> {
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let mut ids: Vec<String> = Vec::new();
+    let mut inside = false;
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(element)) => inside = element.local_name().as_ref().eq_ignore_ascii_case("contentID"),
+            Ok(quick_xml::events::Event::Text(text)) if inside => {
+                let id = text.xml10_content().trim().to_string();
+                if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':')) && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            Ok(quick_xml::events::Event::End(_)) => inside = false,
+            Ok(quick_xml::events::Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    ids
+}
+
+const UBISOFT_INSTALLS: &str = r"SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs";
+
+/// Games Ubisoft Connect installed, from its own list of installs. The name comes from the
+/// uninstall key it writes, "Uplay Install <id>", or else the game's folder.
+fn ubisoft_games(programs: &[(String, Installed)], spots: &SaveSpots) -> Vec<Game> {
+    registry::subkeys(HKEY_LOCAL_MACHINE, UBISOFT_INSTALLS)
+        .into_iter()
+        .filter_map(|id| {
+            let folder = registry::read_text(HKEY_LOCAL_MACHINE, &format!(r"{UBISOFT_INSTALLS}\{id}"), Some("InstallDir"))?;
+            let folder = folder.replace('/', "\\");
+            if !Path::new(&folder).is_dir() {
+                return None;
+            }
+            let listed = programs.iter().find(|(key, _)| key.eq_ignore_ascii_case(&format!("Uplay Install {id}"))).map(|(_, program)| program.name.clone());
+            ubisoft_game(&id, &folder, listed, spots)
+        })
+        .collect()
+}
+
+fn ubisoft_game(id: &str, folder: &str, listed: Option<String>, spots: &SaveSpots) -> Option<Game> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let folder = folder.trim_end_matches('\\').to_string();
+    let folder_name = Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = listed.filter(|name| !name.is_empty()).unwrap_or_else(|| folder_name.clone());
+    Some(Game {
+        id: format!("ubisoft:{id}"),
+        launcher: Launcher::Ubisoft,
+        size: 0,
+        played: 0,
+        cover: None,
+        hero: None,
+        logo: None,
+        saves: spots.of(&[&name, &folder_name]).map(|saves| saves.to_string_lossy().into_owned()),
+        shots: None,
+        captures: None,
+        busy: None,
+        remove: Some("Uninstall in Windows Settings".into()),
+        playable: true,
+        play: Some(Start::Link(format!("uplay://launch/{id}/0"))),
+        removal: Some(Start::Link("ms-settings:appsfeatures".into())),
+        folder,
+        name,
+    })
+}
+
+/// Battle.net's games: the id in each uninstall line Battle.net writes (`--uid=fenris`), and the
+/// product code its client starts the game by. Ids it adds later aren't known until listed here.
+const BATTLE_NET: [(&str, &str); 32] = [
+    ("wow", "WoW"),
+    ("diablo3", "D3"),
+    ("s2", "S2"),
+    ("s1", "S1"),
+    ("hs_beta", "WTCG"),
+    ("heroes", "Hero"),
+    ("prometheus", "Pro"),
+    ("viper", "VIPR"),
+    ("odin", "ODIN"),
+    ("w3", "W3"),
+    ("lazarus", "LAZR"),
+    ("zeus", "ZEUS"),
+    ("wlby", "WLBY"),
+    ("osi", "OSI"),
+    ("rtro", "RTRO"),
+    ("fore", "FORE"),
+    ("anbs", "ANBS"),
+    ("auks", "AUKS"),
+    ("fenris", "Fen"),
+    ("d1", "D1"),
+    ("w1r", "W1R"),
+    ("w2r", "W2R"),
+    ("w1", "W1"),
+    ("w2", "W2"),
+    ("gryphon", "GRY"),
+    ("aris", "ARIS"),
+    ("scorpio", "SCOR"),
+    ("arkansas", "ARK"),
+    ("libra", "LBRA"),
+    ("pinta", "PNTA"),
+    ("aqua", "AQUA"),
+    ("fen", "Fen"),
+];
+
+fn battle_net_games(programs: &[(String, Installed)], spots: &SaveSpots) -> Vec<Game> {
+    let client = programs
+        .iter()
+        .find(|(key, program)| key.eq_ignore_ascii_case("Battle.net") || program.name == "Battle.net")
+        .map(|(_, program)| Path::new(&program.folder).join("Battle.net.exe"))
+        .filter(|client| client.is_file());
+    programs.iter().filter_map(|(_, program)| battle_net_game(program, client.as_deref(), spots)).collect()
+}
+
+fn battle_net_game(program: &Installed, client: Option<&Path>, spots: &SaveSpots) -> Option<Game> {
+    let lowered = program.uninstall.to_lowercase();
+    if !lowered.contains("battle.net") || program.folder.is_empty() {
+        return None;
+    }
+    let uid = lowered.split("--uid=").nth(1)?.split(|c: char| c.is_whitespace() || c == '"').next()?.to_string();
+    if uid.is_empty() || uid == "battle.net" {
+        return None;
+    }
+    // Battle.net adds endings to an id, such as `wow_enus`, so the longest known start wins.
+    let code = BATTLE_NET.iter().filter(|(known, _)| uid.starts_with(known)).max_by_key(|(known, _)| known.len()).map(|(_, code)| *code);
+    let folder = program.folder.trim_end_matches('\\').to_string();
+    let folder_name = Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let play = client.zip(code).map(|(client, code)| Start::Program {
+        program: client.to_string_lossy().into_owned(),
+        args: format!(r#"--exec="launch {code}""#),
+        folder: client.parent().map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default(),
+    });
+    Some(Game {
+        id: format!("battlenet:{uid}"),
+        launcher: Launcher::Battlenet,
+        size: 0,
+        played: 0,
+        cover: None,
+        hero: None,
+        logo: None,
+        saves: spots.of(&[&program.name, &folder_name]).map(|saves| saves.to_string_lossy().into_owned()),
+        shots: None,
+        captures: None,
+        busy: None,
+        remove: Some("Uninstall in Windows Settings".into()),
+        playable: play.is_some(),
+        play,
+        removal: Some(Start::Link("ms-settings:appsfeatures".into())),
+        folder,
+        name: program.name.clone(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1192,6 +1431,63 @@ mod tests {
         assert!(!captured.holds("Quiet Harbor"), "folders aren't captures");
         assert!(!Captured::read(&folder.join("missing")).holds("Lantern Bay"));
         let _ = fs::remove_dir_all(folder);
+    }
+
+    #[test]
+    fn an_ea_game_starts_by_its_content_ids() {
+        let xml = r#"<?xml version="1.0"?><DiPManifest><contentIDs><contentID>1035052</contentID><contentID>1035052</contentID>
+            <contentID>Origin.OFR.50.0002148</contentID></contentIDs><runtime><launcher><filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\x]a.exe</filePath></launcher></runtime></DiPManifest>"#;
+        assert_eq!(ea_content_ids(xml), ["1035052", "Origin.OFR.50.0002148"]);
+        assert!(ea_content_ids("<DiPManifest/>").is_empty());
+        let program = Installed { name: "Apex Legends".into(), folder: r"D:\EA Games\Apex\".into(), uninstall: String::new() };
+        let spots = SaveSpots::read(&[], &[]);
+        let game = ea_game(&program, xml, &spots).unwrap();
+        assert_eq!((game.id.as_str(), game.folder.as_str(), game.launcher), ("ea:1035052", r"D:\EA Games\Apex", Launcher::Ea));
+        assert_eq!(game.play, Some(Start::Link("origin2://game/launch?offerIds=1035052,Origin.OFR.50.0002148".into())));
+        assert!(ea_game(&program, "<DiPManifest/>", &spots).is_none(), "no content id, no game");
+    }
+
+    #[test]
+    fn a_ubisoft_game_is_named_from_its_uninstall_key() {
+        let spots = SaveSpots::read(&[], &[]);
+        let game = ubisoft_game("4311", r"C:\Ubisoft Games\Anno 1800\", Some("Anno 1800".into()), &spots).unwrap();
+        assert_eq!((game.id.as_str(), game.name.as_str()), ("ubisoft:4311", "Anno 1800"));
+        assert_eq!(game.play, Some(Start::Link("uplay://launch/4311/0".into())));
+        assert_eq!(ubisoft_game("4311", r"C:\Ubisoft Games\Far Cry 6", None, &spots).unwrap().name, "Far Cry 6");
+        assert!(ubisoft_game("43 11", r"C:\x", None, &spots).is_none(), "only plain number ids go in a link");
+    }
+
+    #[test]
+    fn a_battle_net_game_starts_through_its_client_by_product_code() {
+        let spots = SaveSpots::read(&[], &[]);
+        let client = Path::new(r"C:\Program Files (x86)\Battle.net\Battle.net.exe");
+        let program = |uid: &str| Installed {
+            name: "Diablo IV".into(),
+            folder: r"C:\Program Files (x86)\Diablo IV".into(),
+            uninstall: format!(r#""C:\ProgramData\Battle.net\Agent\Blizzard Uninstaller.exe" --lang=enUS --uid={uid} --displayname="Diablo IV""#),
+        };
+        let game = battle_net_game(&program("fenris"), Some(client), &spots).unwrap();
+        assert_eq!(game.id, "battlenet:fenris");
+        assert_eq!(
+            game.play,
+            Some(Start::Program { program: client.to_string_lossy().into_owned(), args: r#"--exec="launch Fen""#.into(), folder: r"C:\Program Files (x86)\Battle.net".into() })
+        );
+        assert!(battle_net_game(&program("wow_enus"), Some(client), &spots).unwrap().play.is_some(), "an id with an ending still finds its code");
+        let unknown = battle_net_game(&program("newgame"), Some(client), &spots).unwrap();
+        assert!(!unknown.playable, "a code not known yet can't be started, but the game still shows");
+        assert!(!battle_net_game(&program("fenris"), None, &spots).unwrap().playable, "nor without the client");
+        let other = Installed { uninstall: r"C:\Games\x\unins000.exe".into(), ..program("fenris") };
+        assert!(battle_net_game(&other, Some(client), &spots).is_none());
+    }
+
+    #[test]
+    fn a_folder_two_launchers_claim_keeps_the_first() {
+        let spots = SaveSpots::read(&[], &[]);
+        let steam = ubisoft_game("1", r"C:\Games\Same", Some("From Steam".into()), &spots).unwrap();
+        let ea = ubisoft_game("2", r"c:\games\same\", Some("From EA".into()), &spots).unwrap();
+        let other = ubisoft_game("3", r"C:\Games\Other", None, &spots).unwrap();
+        let kept: Vec<String> = first_of_each_folder(vec![steam, ea, other]).into_iter().map(|game| game.name).collect();
+        assert_eq!(kept, ["From Steam", "Other"]);
     }
 
     #[test]

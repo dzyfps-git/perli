@@ -27,7 +27,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
      backup of Phases 11 and 12.
 2. **Phase 13: Games extras.** Built, in review. Check set `q`, then release. See "Phase 13" below.
 3. **Phase 14: new tools and old limits** (chosen 2026-12-13):
-   - More launchers: EA app, Ubisoft Connect, Battle.net.
+   - More launchers: EA app, Ubisoft Connect, Battle.net. Built as part A (see below).
    - Cloud limits: S3 copies between buckets stay on the server, Dropbox folders over 2,000 files
      list in full, an "every file" cloud search goes further.
    - Office leftovers: old RC4 passwords (97 to 2003), sheets past 5,000 rows that load as you
@@ -60,6 +60,21 @@ From what Phase 11 C left for later. Built on 2026-12-13:
   known. Up and Down cross from one group to the next.
 - Still not done: last played for Epic, GOG and Xbox, which none of them writes where Perli can read
   it.
+
+## Phase 14 part A: more launchers
+
+Built on 2026-12-13:
+
+- **EA app:** a program in Windows' uninstall list whose folder holds `__Installer\installerdata.xml`.
+  Its content ids start it with `origin2://game/launch?offerIds=…`.
+- **Ubisoft Connect:** `HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\<id>`, named from the
+  "Uplay Install <id>" uninstall key. Started with `uplay://launch/<id>/0`.
+- **Battle.net:** uninstall lines with `--uid=<id>`. A table of known ids gives the product code
+  `Battle.net.exe --exec="launch <code>"` starts. A game whose code isn't known still shows, but
+  Play is off.
+- Uninstall goes to Windows Settings for all three. A folder two launchers claim stays with the
+  first (Steam or Epic before EA), so a game is listed once.
+- Left: covers for these three (none keeps one Perli can read without signing in).
 
 ## Phase 11 part C: games
 

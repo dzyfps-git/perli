@@ -9,7 +9,8 @@ the work needs them.
 - No `CLAUDE.md` in the repo. The global one is yours; a project one loads every session and bloats
   it. Notes go here.
 - You test everything by hand once, at the end. Don't stop to wait for hand tests; keep building.
-- You say when a PR merges; you watch CI yourself.
+- Merge each PR yourself once its CI is green, and keep going phase after phase without waiting
+  (2026-12-13). Stop only for what needs you: app registrations, your PC, signing.
 - Keep a backup after every phase. A cloud session can't push tags (auto mode blocks making one
   through the API too), so the release tag (`v0.x.0`) you make is the backup; `v0.7.0` is `main`
   before Phase 11.

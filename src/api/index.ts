@@ -496,7 +496,7 @@ export const saveSession = (text: string) => invoke<void>("save_session", { text
 
 export const listPlaces = () => invoke<Places>("list_places");
 
-export type GameLauncher = "steam" | "epic" | "gog" | "xbox";
+export type GameLauncher = "steam" | "epic" | "gog" | "xbox" | "ea" | "ubisoft" | "battlenet";
 
 /** A game a launcher installed, as `src-tauri/src/games.rs` reads it. */
 export interface Game {
