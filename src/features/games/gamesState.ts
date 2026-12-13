@@ -11,7 +11,10 @@ const [counted, setCounted] = createSignal<Record<string, number>>({});
 /** The launcher the Games place shows, or every one. */
 const [gamesLauncher, setGamesLauncher] = createSignal<GameLauncher | undefined>();
 
-export { games, gamesRead, counted, gamesLauncher, setGamesLauncher };
+/** A game another view asked the Games place to pick, such as Space's "Show in Games". */
+const [wantedGame, setWantedGame] = createSignal<string>();
+
+export { games, gamesRead, counted, gamesLauncher, setGamesLauncher, wantedGame, setWantedGame };
 
 let reading: Promise<void> | undefined;
 const counting = new Set<string>();

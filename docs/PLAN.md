@@ -25,8 +25,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
      live changes, games, Office files, USB sync.
    - **Release 0.8.0** from a clean `main` with `npm run release -- "notes"`. Its tag is the
      backup of Phases 11 and 12.
-2. **Phase 13: Games extras.** Games in Space with idle games marked, GOG Galaxy's covers, Xbox
-   Game Bar captures, and grouping in the Games place. See "Phase 13" below.
+2. **Phase 13: Games extras.** Built, in review. Check set `q`, then release. See "Phase 13" below.
 3. **Phase 14: new tools and old limits** (chosen 2026-12-13):
    - More launchers: EA app, Ubisoft Connect, Battle.net.
    - Cloud limits: S3 copies between buckets stay on the server, Dropbox folders over 2,000 files
@@ -46,14 +45,21 @@ Each phase ends the same way: its check set, speed, hand tests, a release.
 
 ## Phase 13: Games extras
 
-From what Phase 11 C left for later:
+From what Phase 11 C left for later. Built on 2026-12-13:
 
-- **Games in Space:** a games group on This PC, or a Games lens: what each game takes on each
-  drive, the ones not played for six months marked, "Uninstall" through the launcher.
-- **GOG Galaxy covers** from Galaxy's own local image cache, when Galaxy is there.
-- **Xbox Game Bar captures** (`Videos\Captures`) as "Open screenshots" for the game they belong to.
-- **Grouping** in the Games place: by launcher, drive, or played lately and not.
-- Last played for Epic, GOG and Xbox only if a launcher writes it down where Perli can read it.
+- **Games in Space:** a Games lens, offered when this PC has games. A shelf per drive, each game a
+  slice as wide as what it takes; games not played for six months are grey and say so. A click
+  opens Show in Games, Open install folder and Uninstall through the launcher. Inside a folder it
+  shows only the games there.
+- **GOG Galaxy covers** from Galaxy's own cache (`%ProgramData%\GOG.com\Galaxy\webcache`): a tall
+  picture in the game's folder is its cover and a wide one its hero. The cache's layout was
+  researched, not seen on a real PC, so this is the hand test most likely to need a change.
+- **Xbox Game Bar captures** (`Videos\Captures`) found by the game's name in their file names.
+  "Open Game Bar captures" opens the folder with a name filter for that game.
+- **Grouping** in the Games place: by launcher, drive, or played lately, not for six months, or not
+  known. Up and Down cross from one group to the next.
+- Still not done: last played for Epic, GOG and Xbox, which none of them writes where Perli can read
+  it.
 
 ## Phase 11 part C: games
 

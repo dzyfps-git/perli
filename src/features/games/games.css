@@ -120,6 +120,39 @@
   padding: var(--space-1) 2px;
 }
 
+/* Without groups the cards sit straight in the wall's grid. */
+.games-group {
+  display: contents;
+}
+
+.games-grouped {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.games-grouped .games-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-4) 14px;
+}
+
+.games-group-name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+
+.games-group-count {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .game-card {
   display: grid;
   align-content: start;

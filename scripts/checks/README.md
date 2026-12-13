@@ -21,6 +21,7 @@ Screenshots go to `shots-<set>/` here. Nothing else stays behind.
 | `t` | 10A, 10B (#66, #67) | tags-many, river-hidden, twins-places, home-tide, fingerprint-theme, diagram-theme, threads-stacked, stream-deep, sync-change (about 5 minutes), s3-batch (SeaweedFS), index-space (walks every drive, several minutes). |
 | `o` | Office (0.7.0) | word-office, cover, escape, fast, internet, locked, sheet, slides, broken, compare. Needs Office's templates in `C:\Program Files\Microsoft Office\root\Templates\1033`; the fixtures run one ignored Rust test to lock a document. Escape only notes whether a posted Esc closes the preview (a real key press is a hand test). |
 | `p` | 11A-11C, 12A-12C (#69-#74) | games-sidebar, games-wall, games-menu, games-palette, games-backup, layers-pc (with the index off), libraries (reads the PC's own, skipped when there are none). The games are a made-up Steam library (two folders) and Epic manifests under the run's own folder: every run points Perli at it with `PERLI_GAMES_ROOT`, so no set ever sees your real games. Nothing is played or uninstalled. Phones, WSL, disk images and servers stay hand tests. |
+| `q` | 13 (Games extras) | games-group, games-captures, space-games. Set p's made-up games, with Game Bar captures in the run's own folder. GOG Galaxy's covers stay a hand test. |
 
 Each set's fixtures come from `<set>-files.py`. `helpers.js` is loaded into the page for clicks, typing and reading rows.
 

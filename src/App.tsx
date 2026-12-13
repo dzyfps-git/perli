@@ -219,7 +219,7 @@ import { BACKDROPS, SCALES, setBackdrop, setUiScale } from "./features/settings/
 import { Settings } from "./features/settings/Settings";
 import { HomePage } from "./features/home/HomePage";
 import { GamesPage } from "./features/games/GamesPage";
-import { games as allGames, gamesLauncher, setGamesLauncher } from "./features/games/gamesState";
+import { games as allGames, gamesLauncher, setGamesLauncher, setWantedGame } from "./features/games/gamesState";
 import { putOffUpdate, setUpdateSheet, startUpdates, updateSheet, updateState } from "./features/settings/updates";
 import { UpdateSheet } from "./features/settings/UpdateSheet";
 import { BookmarksBar } from "./features/sidebar/BookmarksBar";
@@ -1789,6 +1789,18 @@ export function App() {
     tabs.active().setGames(true);
   }
 
+  /**
+   * Opens the Game Bar's captures folder with a name filter for the game, so only its pictures and
+   * clips show. The Game Bar leaves out of a name what Windows doesn't allow in a file name.
+   */
+  async function openCaptures(game: Game) {
+    if (!game.captures) return;
+    const name = game.name.replace(/[<>:"/\\|?*]+/g, " ").replace(/\s+/g, " ").trim();
+    await leaveHome(async (view) => {
+      if (await view.open(game.captures!)) view.setFilterForm({ ...NO_FILTER, name });
+    });
+  }
+
   /** Copies a game's saves into a folder of their own in the one picked, as a job with undo. */
   async function backUpSaves(game: Game) {
     const picked = await pick({ mode: "folder", title: `Back up the saves of ${game.name} to`, purpose: "folders" });
@@ -2981,6 +2993,7 @@ export function App() {
           <GamesPage
             onOpen={(path) => void leaveHome((view) => view.open(path))}
             onBackup={(game) => void backUpSaves(game).catch(jobs.report)}
+            onCaptures={(game) => void openCaptures(game)}
             report={jobs.report}
           />
         </Show>
@@ -3054,6 +3067,11 @@ export function App() {
           onOpen={(path) => void leaveHome((view) => view.open(path))}
           onShow={(path) => void leaveHome((view) => showInFolder(view, path))}
           onClose={() => setMapping(undefined)}
+          onGame={(id) => {
+            setWantedGame(id || undefined);
+            showGames();
+          }}
+          report={jobs.report}
         />
       </Show>
       <Show when={riverOn()} keyed>

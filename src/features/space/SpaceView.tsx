@@ -1,5 +1,9 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { driveSpace, folderStamp, listTags, mapFolder, onMapGrew, saveSpacePicture, stopMap, taggedUnder, type MapCell, type Places, type Tag, type TaggedFile } from "../../api";
+import { driveSpace, folderStamp, listTags, mapFolder, onMapGrew, removeGame, saveSpacePicture, stopMap, taggedUnder, type MapCell, type Places, type Tag, type TaggedFile } from "../../api";
+import { Menu, type MenuItem } from "../../ui/Menu";
+import { idleText, LAUNCHERS, playedText, sizeOf } from "../games/games";
+import { counted, games, gamesRead, readGames } from "../games/gamesState";
+import { gameShelves } from "./shelves";
 import { formatSize } from "../../ui/format";
 import { openSheet } from "../../ui/sheet";
 import { saved, stored } from "../filelist/prefs";
@@ -9,6 +13,7 @@ import { aim, newScene, sendComet, thingAt, whereIs, type Palette, type Thing } 
 import {
   brainAims,
   cellsAims,
+  gamesAims,
   kindOfCell,
   layersAims,
   LENSES,
@@ -36,7 +41,11 @@ const ICON_SEARCH = "";
 const MOST_LISTED = 150;
 /** How often Downloads is looked at for something new, while Space is open. */
 const DOWNLOADS_EVERY_MS = 4000;
-const [lens, setLens] = stored<Lens>("space-lens", LENSES.some((one) => one.id === saved("space-lens")) ? (saved("space-lens") as Lens) : "brain");
+const [pickedLens, setLens] = stored<Lens>("space-lens", LENSES.some((one) => one.id === saved("space-lens")) ? (saved("space-lens") as Lens) : "brain");
+/** The lenses on offer: Games only when this PC has games. */
+const shownLenses = () => (games().length ? LENSES : LENSES.filter((one) => one.id !== "games"));
+/** The lens in use. Games picked before the games went shows Brain. */
+const lens = (): Lens => (shownLenses().some((one) => one.id === pickedLens()) ? pickedLens() : "brain");
 const EMPTY: Drawn = { aims: [], links: [], rows: [], left: 0 };
 let tickets = 0;
 
@@ -45,6 +54,7 @@ const NOTES: Record<Lens, string> = {
   cells: "A circle is as big as everything under it. Click a folder to look inside, or a file to show it in its folder.",
   layers: "Each band is a year, as thick as the files last changed that year, split among the parts that hold them. Click a slice to step into its folder.",
   tags: "Each tag is a star, and each tagged file a speck near the stars of its tags. Click a star to pick out its files.",
+  games: "Each shelf is a drive, and each game a slice as wide as what it takes. Games not played for six months are grey. Click a game to uninstall it through its launcher or open its folder.",
 };
 
 /** A file name for the saved picture, with nothing Windows keeps out of names. */
@@ -65,6 +75,9 @@ export function Space(props: {
   /** Shows a file in its folder. */
   onShow: (path: string) => void;
   onClose: () => void;
+  /** Shows the Games place with this game picked. */
+  onGame: (id: string) => void;
+  report: (failure: unknown) => void;
 }) {
   const [path, setPath] = createSignal(props.folder);
   const [cells, setCells] = createSignal<MapCell[]>(weighed()[idOf(props.folder)] ?? []);
@@ -119,6 +132,17 @@ export function Space(props: {
         return layersAims(atPc() ? pc() : treeOf(cells().length), width, height, palette());
       case "tags":
         return tagsAims(tags(), tagged(), width, height, palette());
+      case "games": {
+        const items = games().map((game) => ({
+          id: game.id,
+          name: game.name,
+          folder: game.folder,
+          bytes: sizeOf(game, counted()),
+          idle: idleText(game.played, new Date(now)),
+        }));
+        const { slices, shelves } = gameShelves(items, path(), width, height);
+        return gamesAims(slices, shelves, palette());
+      }
     }
   });
 
@@ -304,8 +328,28 @@ export function Space(props: {
       }, DOWNLOADS_EVERY_MS)
     : undefined;
 
+  /** A game's own menu, from a click on its slice in the Games lens. */
+  const [gameMenu, setGameMenu] = createSignal<{ x: number; y: number; id: string }>();
+  function gameItems(id: string): MenuItem[] {
+    const game = games().find((one) => one.id === id);
+    if (!game) return [];
+    return [
+      { label: "Show in Games", action: () => close(() => props.onGame(id)) },
+      { label: "Open install folder", action: () => close(() => props.onOpen(game.folder)) },
+      ...(game.remove ? [{ label: game.remove, divider: true, action: () => void removeGame(id).catch(props.report) }] : []),
+    ];
+  }
+
   /** What a click or Enter on a thing does. */
   function act(thing: Thing) {
+    if (lens() === "games") {
+      const id = thing.about?.game;
+      if (!id) return close(() => props.onGame(""));
+      const { x, y, h } = whereIs(scene, thing);
+      const box = canvas.getBoundingClientRect();
+      setGameMenu({ x: box.left + x, y: box.top + y + h / 2, id });
+      return;
+    }
     if (thing.shape === "star") {
       const tag = thing.about?.tag;
       const files = new Set(tagged().filter((file) => tag !== undefined && file.tags.includes(tag)).map((file) => idOf(file.path)));
@@ -327,6 +371,7 @@ export function Space(props: {
   }
 
   function hintOf(thing: Thing) {
+    if (lens() === "games") return thing.about?.game ? "Click to uninstall it or open its folder" : "Click to see them all in Games";
     if (thing.shape === "star") return "Click to pick out its files";
     if (thing.shape === "speck") return "Click to show it in its folder";
     const node = thing.node;
@@ -341,6 +386,13 @@ export function Space(props: {
     const node = thing.node;
     if (thing.shape === "star") return [`${thing.label}: ${thing.sub}`, hintOf(thing)];
     if (thing.shape === "speck") return [thing.label ?? "", thing.about?.path ?? "", hintOf(thing)];
+    if (lens() === "games") {
+      const game = games().find((one) => one.id === thing.about?.game);
+      if (!game) return [thing.label ?? "", thing.sub ?? "", hintOf(thing)];
+      const bytes = sizeOf(game, counted());
+      const when = idleText(game.played, new Date()) ?? (game.played ? `Played ${playedText(game.played, new Date()).toLowerCase()}` : "");
+      return [game.name, [LAUNCHERS[game.launcher], bytes ? formatSize(bytes) : "", when].filter(Boolean).join(" · "), hintOf(thing)];
+    }
     if (thing.shape === "brick") {
       const owner = node?.name ?? "Everything else";
       return [`${owner} · ${thing.about?.year}: ${formatSize(thing.about?.bytes ?? 0)}`, node ? hintOf(thing) : ""];
@@ -408,7 +460,7 @@ export function Space(props: {
       return;
     }
     if (event.ctrlKey || event.altKey || event.metaKey) return;
-    const pick = LENSES[Number(event.key) - 1];
+    const pick = shownLenses()[Number(event.key) - 1];
     if (pick && event.key.length === 1) {
       event.preventDefault();
       return setLens(pick.id);
@@ -454,6 +506,7 @@ export function Space(props: {
   }
 
   onMount(() => {
+    if (!gamesRead()) void readGames();
     close = openSheet(dialog);
     loop = sceneLoop(canvas, scene, palette);
     const resize = new ResizeObserver(() => {
@@ -493,6 +546,7 @@ export function Space(props: {
     if (drawn().aims.length > 0 || !size().width) return "";
     if (lens() === "layers" && atPc()) return filling() ? `Adding up the years on ${filling()!.drive}…` : "Open a drive once to see its years in layers.";
     if (lens() === "tags") return "Nothing here wears a tag yet.";
+    if (lens() === "games") return "No games are installed here.";
     if (!done()) return "Adding up…";
     return "Nothing in this folder.";
   };
@@ -504,7 +558,7 @@ export function Space(props: {
     return `${NOTES[lens()]} ${left.toLocaleString()} ${left === 1 ? what.replace("files are", "file is").replace("items are", "item is") : what} not drawn.`;
   };
 
-  const lensAt = () => Math.max(0, LENSES.findIndex((one) => one.id === lens()));
+  const lensAt = () => Math.max(0, shownLenses().findIndex((one) => one.id === lens()));
 
   return (
     <dialog ref={dialog} class="settings confirm space" aria-label="Space" onClose={props.onClose} onKeyDown={keys}>
@@ -523,9 +577,9 @@ export function Space(props: {
             </Show>
           </p>
         </div>
-        <div class="space-lenses" role="radiogroup" aria-label="Lens" style={{ "--at": lensAt(), "--of": LENSES.length }}>
+        <div class="space-lenses" role="radiogroup" aria-label="Lens" style={{ "--at": lensAt(), "--of": shownLenses().length }}>
           <span class="space-lens-pill" aria-hidden="true" />
-          <For each={LENSES}>
+          <For each={shownLenses()}>
             {(one, at) => (
               <button role="radio" aria-checked={one.id === lens()} aria-keyshortcuts={String(at() + 1)} onClick={() => setLens(one.id)}>
                 {one.name}
@@ -553,7 +607,7 @@ export function Space(props: {
           ref={canvas}
           tabIndex={0}
           role="application"
-          aria-label={`${title()} in Space. Arrow keys move between parts, Enter steps in, Backspace goes up, 1 to 4 change the lens.`}
+          aria-label={`${title()} in Space. Arrow keys move between parts, Enter steps in, Backspace goes up, 1 to ${shownLenses().length} change the lens.`}
           onPointerMove={(event) => hover(pointAt(event))}
           onPointerLeave={() => hover(undefined)}
           onClick={(event) => {
@@ -598,6 +652,9 @@ export function Space(props: {
         </p>
       </div>
       <p class="settings-note">{footer()}</p>
+      <Show when={gameMenu()} keyed>
+        {(open) => <Menu x={open.x} y={open.y} items={gameItems(open.id)} mount={dialog} onClose={() => setGameMenu(undefined)} />}
+      </Show>
     </dialog>
   );
 }

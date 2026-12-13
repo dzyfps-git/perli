@@ -5,16 +5,19 @@ import { paint, sendComet, step, whereIs, type Aim, type LinkAim, type Palette, 
 import { packed } from "./pack";
 import type { Pulse } from "./pulses";
 import { watchTheme } from "../../ui/themeWatch";
+import type { Shelf, ShelfGame } from "./shelves";
 import { ageGlow, allNodes, brainLayout, layersLayout, nearestShown, route, tagsLayout, type SpaceNode } from "./space";
 
 /** What each lens wants drawn, built from the tree and the palette. */
 
-export type Lens = "brain" | "cells" | "layers" | "tags";
+export type Lens = "brain" | "cells" | "layers" | "tags" | "games";
+/** Every lens. Games shows only when this PC has games. */
 export const LENSES: { id: Lens; name: string }[] = [
   { id: "brain", name: "Brain" },
   { id: "cells", name: "Cells" },
   { id: "layers", name: "Layers" },
   { id: "tags", name: "Tags" },
+  { id: "games", name: "Games" },
 ];
 
 /** The kind a cell shows: a file by its name, a folder by what fills it most. */
@@ -286,4 +289,37 @@ export function tagsAims(tags: Tag[], files: TaggedFile[], width: number, height
     });
   }
   return { aims, links: [], rows: [], left };
+}
+
+/**
+ * Games: a shelf per drive, each game a slice as wide as what it takes. Games left six months
+ * or more go grey, and say so in their card and their name for screen readers.
+ */
+export function gamesAims(slices: ShelfGame[], shelves: Shelf[], palette: Palette): Drawn {
+  const aims = slices.map((slice): Aim => {
+    const label = slice.game?.name ?? `${slice.more} more ${slice.more === 1 ? "game" : "games"}`;
+    return {
+      id: slice.id,
+      shape: "brick",
+      x: slice.x + slice.w / 2,
+      y: slice.y + slice.h / 2,
+      w: slice.w,
+      h: slice.h,
+      round: Math.min(4, slice.h / 2),
+      color: slice.idle || !slice.game ? palette.muted : palette.accent[1],
+      glow: slice.idle ? 0.55 : 1,
+      label,
+      sub: [slice.bytes ? formatSize(slice.bytes) : "", slice.idle ?? ""].filter(Boolean).join(", ") || undefined,
+      // A slice wide enough says its name; the rest say it on hover, focus or a find.
+      quiet: slice.w < 96,
+      side: "inside",
+      about: { bytes: slice.bytes, game: slice.game?.id },
+    };
+  });
+  return {
+    aims,
+    links: [],
+    rows: shelves.map((shelf) => ({ key: shelf.drive, left: shelf.drive, right: formatSize(shelf.bytes), y: shelf.y + shelf.h / 2 })),
+    left: 0,
+  };
 }
