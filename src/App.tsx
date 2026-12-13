@@ -2220,6 +2220,7 @@ export function App() {
     newFolderWith: () => gather(here()),
     newFile: () => actions.newItem(here(), false),
     properties: () => shell.properties(here()),
+    share: () => shell.share(here()),
     shelve: () => quietly(putOnShelf(here())),
     copyToOther: () => actions.toOtherPane(here(), "copy"),
     moveToOther: () => actions.toOtherPane(here(), "move"),

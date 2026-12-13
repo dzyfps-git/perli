@@ -38,6 +38,7 @@ mod registry;
 mod remote;
 mod search;
 mod session;
+mod share;
 mod shell;
 mod sizes;
 mod snap;
@@ -3049,6 +3050,21 @@ async fn start_drag(selection: Selection, views: State<'_, Views>, app: AppHandl
     drag_out(paths, app).await
 }
 
+/// Windows' Share sheet for the selected items, over the window that asked.
+#[tauri::command]
+async fn share_items(target: ShellTarget, views: State<'_, Views>, window: tauri::WebviewWindow) -> Result<(), String> {
+    let paths = target.paths(&views).await?;
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    let items = off_main(move || share::items(&paths)).await?;
+    let (finished, result) = mpsc::channel();
+    window
+        .run_on_main_thread(move || {
+            let _ = finished.send(share::show(items, owner));
+        })
+        .map_err(|error| error.to_string())?;
+    off_main(move || result.recv().unwrap_or(Ok(()))).await
+}
+
 /// A drag of files off the shelf, which Windows runs like any other.
 #[tauri::command]
 async fn start_drag_paths(paths: Vec<PathBuf>, app: AppHandle) -> Result<(), String> {
@@ -3344,6 +3360,7 @@ fn main() {
             list_places,
             list_games,
             picture_words,
+            share_items,
             previous_versions,
             open_version,
             save_version,

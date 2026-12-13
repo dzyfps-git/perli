@@ -29,6 +29,7 @@ export const KEYS: KeyCommand[] = [
   { id: "newFolderWith", label: "New folder with selection", group: "Files", keys: ["Ctrl+Shift+G"], where: "list" },
   { id: "newFile", label: "New file", group: "Files", keys: ["Ctrl+N"], where: "list" },
   { id: "properties", label: "Properties", group: "Files", keys: ["Alt+Enter"], where: "list" },
+  { id: "share", label: "Share", group: "Files", keys: [], where: "list" },
   { id: "shelve", label: "Put on the shelf", group: "Files", keys: ["Ctrl+Shift+S"], where: "list" },
   { id: "copyToOther", label: "Copy to other pane", group: "Files", keys: ["F7"], where: "list" },
   { id: "moveToOther", label: "Move to other pane", group: "Files", keys: ["F8"], where: "list" },

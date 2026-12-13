@@ -1280,6 +1280,8 @@ export const runShellItem = (id: number, x: number, y: number) => invoke<void>("
 export const entryPicture = (icon: number[]) => decodeThumb(new Uint8Array(icon).buffer);
 
 /** `x` and `y` are physical pixels inside the window, and pick the monitor it opens on. */
+/** Windows' own Share sheet for these files and folders: Nearby Sharing, Mail and other apps. */
+export const shareItems = (target: ShellTarget) => invoke<void>("share_items", { target });
 export const showProperties = (target: ShellTarget, x: number, y: number) =>
   invoke<void>("show_properties", { target, x, y });
 

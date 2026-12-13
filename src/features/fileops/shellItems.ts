@@ -10,6 +10,7 @@ import {
   fileUsers,
   itemFacts,
   pictureWords,
+  shareItems,
   openTerminal,
   terminals,
   openWith,
@@ -96,6 +97,11 @@ export function createShellItems(
       ],
     };
   }
+
+  /** Windows' Share sheet, for Nearby Sharing, Mail or any app that takes files. */
+  const share = (target: ShellTarget | undefined) => {
+    if (target) shareItems(target).catch(report);
+  };
 
   /** Reads the words in a picture with Windows' own OCR, on this PC, and copies them. */
   async function copyWords(selection: Selection) {
@@ -200,6 +206,9 @@ export function createShellItems(
     /** Windows' own Properties window, for what Perli's sheet leaves to it. */
     windowsProperties: (target: ShellTarget, at: Point) => showProperties(target, ...physical(at)).catch(report),
 
+    /** Windows' Share sheet for the selected rows. */
+    share: (view: FolderView) => share(ofRows(view)),
+
     /** Properties for the selected rows, or the folder when none are. */
     properties(view: FolderView) {
       const path = view.folder()?.path;
@@ -294,9 +303,9 @@ export function createShellItems(
         rename: () => actions.startRename(view),
       };
       return [
+        { label: "Share", divider: true, action: () => share(ofRows(view)) },
         {
           label: "Send to",
-          divider: true,
           load: async () =>
             (await sendTargets()).map(({ name, path, isDrive }) => ({
               label: name,
