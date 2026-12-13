@@ -307,6 +307,12 @@ fn is_markdown(path: &Path) -> bool {
     matches!(extension.as_deref(), Some("md" | "markdown" | "mdown" | "mkd"))
 }
 
+/// A LaTeX document, which shows as a page to read, its math drawn.
+fn is_latex(path: &Path) -> bool {
+    let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
+    matches!(extension.as_deref(), Some("tex" | "latex" | "ltx"))
+}
+
 /// A Mermaid diagram on its own, which shows as a Markdown page holding just that diagram.
 fn is_diagram(path: &Path) -> bool {
     let extension = path.extension().map(|extension| extension.to_string_lossy().to_lowercase());
@@ -327,7 +333,7 @@ fn is_written(path: &Path) -> bool {
             "txt" | "text" | "nfo" | "log" | "md" | "markdown" | "mdown" | "mkd" | "ini" | "cfg" | "conf" | "env" | "json" | "jsonc"
                 | "yaml" | "yml" | "toml" | "xml" | "csv" | "tsv" | "html" | "htm" | "css" | "js" | "mjs" | "ts" | "tsx" | "jsx"
                 | "py" | "rs" | "c" | "h" | "cpp" | "cs" | "java" | "go" | "rb" | "php" | "lua" | "sql" | "bat" | "cmd" | "ps1"
-                | "sh" | "reg" | "srt" | "vtt" | "mmd" | "mermaid"
+                | "sh" | "reg" | "srt" | "vtt" | "mmd" | "mermaid" | "tex"
         )
     )
 }
@@ -355,18 +361,24 @@ pub fn read(path: &Path, offset: u64) -> Preview {
     // A text file with nothing in it yet still shows as text, so it can be written in.
     if offset == 0 && size == 0 && is_written(path) {
         let seen = seen_text(path);
-        return if is_markdown(path) || is_diagram(path) {
+        return if is_markdown(path) || is_diagram(path) || is_latex(path) {
             Preview::Markdown { html: String::new(), source: String::new(), seen }
         } else {
             Preview::Text { text: String::new(), next: None, end: 0, encoding: "UTF-8".into(), seen }
         };
     }
-    if offset == 0 && (is_markdown(path) || is_diagram(path)) && size <= MARKDOWN_BYTES {
+    if offset == 0 && (is_markdown(path) || is_diagram(path) || is_latex(path)) && size <= MARKDOWN_BYTES {
         // Before the read, so a change during it shows as a change.
         let seen = seen_text(path);
         let read = std::fs::read(path).ok();
         if let Some(source) = read.as_deref().and_then(|bytes| as_text(bytes, false)) {
-            let html = if is_diagram(path) { diagram(&source) } else { markdown(&source) };
+            let html = if is_diagram(path) {
+                diagram(&source)
+            } else if is_latex(path) {
+                crate::latex::html(&source, path.parent())
+            } else {
+                markdown(&source)
+            };
             return Preview::Markdown { html, source, seen };
         }
     }
@@ -646,7 +658,7 @@ pub(crate) fn escape(text: &str) -> String {
 
 /// A picture beside the file stays on this PC, so it shows. One from the web would tell a server
 /// the file was opened, so it never loads.
-fn picture_html(dest: &str, alt: &str) -> String {
+pub(crate) fn picture_html(dest: &str, alt: &str) -> String {
     let local = !dest.contains(':') && !dest.starts_with("//") && !dest.is_empty();
     if local {
         format!(r#"<canvas class="md-picture" data-picture="{}" aria-label="{}"></canvas>"#, escape(dest), escape(alt))
@@ -1196,6 +1208,11 @@ mod tests {
                 seen: seen_text(&folder.join("flow.mmd")),
             }
         );
+        // A LaTeX document is a page, its source kept to show and edit.
+        fs::write(folder.join("note.tex"), "\\section{Tide} $x$").unwrap();
+        let Preview::Markdown { html, source, .. } = read(&folder.join("note.tex"), 0) else { panic!("not a page") };
+        assert!(html.starts_with("<h2>Tide</h2><p><math"), "{html}");
+        assert_eq!(source, "\\section{Tide} $x$");
         // A text that is still being written is read on from where the last piece stopped.
         std::fs::write(folder.join("grow.log"), "one\n").unwrap();
         let Preview::Text { end, next, encoding, .. } = read(&folder.join("grow.log"), 0) else { panic!("not text") };
