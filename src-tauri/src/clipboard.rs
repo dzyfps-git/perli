@@ -325,7 +325,10 @@ mod tests {
 
     fn private_window() -> HWND {
         unsafe {
-            let station = CreateWindowStationW(PCWSTR::null(), 0, GENERIC_ALL.0, None).unwrap();
+            // Named for this process: an unnamed one is named for the logon, so two test
+            // processes at once would share it, and its clipboard.
+            let name = windows::core::HSTRING::from(format!("perli-test-{}", std::process::id()));
+            let station = CreateWindowStationW(&name, 0, GENERIC_ALL.0, None).unwrap();
             SetProcessWindowStation(station).unwrap();
             let desktop = CreateDesktopW(
                 w!("perli-test"),
