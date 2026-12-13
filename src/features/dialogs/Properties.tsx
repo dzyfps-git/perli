@@ -245,7 +245,7 @@ export function Properties(props: {
     <dialog ref={dialog} class="settings confirm properties" aria-label="Properties" onClose={props.onClose}>
       <header class="properties-head">
         <Show when={picture()} keyed fallback={<span class="properties-picture" />}>
-          {(thumb) => <canvas ref={(canvas) => draw(canvas, thumb)} class="properties-picture" />}
+          {(thumb) => <canvas ref={(canvas) => draw(canvas, thumb)} class="properties-picture" aria-hidden="true" />}
         </Show>
         <div class="properties-title">
           <h2>{title()}</h2>

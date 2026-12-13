@@ -2588,6 +2588,16 @@ th[aria-sort="descending"] .table-sort::after {
   scale: 1.06;
 }
 
+.player-lyric {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
 .player-lane[data-busy] {
   opacity: 0.5;
   transition: opacity var(--motion);

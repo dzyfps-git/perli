@@ -20,9 +20,9 @@ the work needs them.
 
 - Plan, next steps, open limits: `docs/PLAN.md`.
 - Product and design rules: `docs/PRINCIPLES.md`. Design system: the "House" artifact.
-- State (2026-12-13): #71 to #74 merged. #75 (check set `p`, plan) then #77 (Phase 13, stacked)
-  wait for you. Phase order you chose: 13 Games extras, 14 new tools and old limits, 15 LaTeX,
-  16 accessibility. 0.8.0 waits on your run of set `p`, bench and hand tests.
+- State (2026-12-13): Phases 13 to 16 built as stacked PRs #77 to #85, merged in order as CI
+  turns green. Live cloud changes waits on your app registrations. What waits for you: check
+  sets `p` and `q`, bench, hand tests (listed in each PR), then a release, which is the backup.
 - Mockup of the Games place: https://claude.ai/artifact/5Znb7pkBtDAj2jYiNfCW4A
 
 ## Things learned
@@ -35,5 +35,7 @@ the work needs them.
   then `cargo clippy --target x86_64-pc-windows-msvc --tests` with `CC_`/`AR_x86_64_pc_windows_msvc`
   pointed at stub scripts that only write empty outputs. Tests still need Windows CI.
 - Checks never see real games: the harness sets `PERLI_GAMES_ROOT` to the run's own folder.
+- Windows CI's two real-clipboard tests used to share one window station (an unnamed one is
+  named for the logon) and failed now and then; each now names its own (#82).
 - LibreOffice 24.2 is installed here: it makes real test files (locked .odt, .ppt) through
   Python `uno`. It can't save Excel 95.

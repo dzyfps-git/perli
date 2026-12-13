@@ -40,8 +40,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
    - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps). Built as part F
      (see below).
 4. **Phase 15: LaTeX preview.** Built, in review. See "Phase 15" below.
-5. **Phase 16: Accessibility pass ("PR G").** Deferred since Phase 8 (#62). Space, Twins, compare
-   and git marks already have screen reader support, but there was never a full pass.
+5. **Phase 16: Accessibility pass ("PR G").** Built, in review. See "Phase 16" below.
 
 Each phase ends the same way: its check set, speed, hand tests, a release.
 
@@ -155,6 +154,26 @@ Built on 2026-12-13:
 - Left: it is a reading of the source, not a TeX run, so there is no numbering of sections or
   equations, `\ref` shows its label, and commands with arguments of the writer's own, `\input`
   and BibTeX files are not followed. PDF output stays with a TeX install.
+
+## Phase 16: accessibility pass
+
+Built on 2026-12-13. A sweep of every view's markup and styles against "Everyone can use it" in
+PRINCIPLES:
+
+- **Focus:** every focus now shows the 2px accent line by default; menu items, column headers,
+  new-file tiles and the settings search had taken theirs away and have it back.
+- **Contrast themes:** a new `contrast.css` gives Windows contrast themes what tints, gradients
+  and shadows showed: selected, pressed and checked things in Highlight, the current place
+  underlined, switches and checkboxes drawn in system colours, a line round what floats. Tag and
+  accent swatches and drawn views keep their own colours.
+- **Screen readers:** the file list is named for its folder; small pictures beside names are
+  hidden from screen readers, as their names are said already; each line of a song's lyrics is a
+  button.
+- Checked and fine: icon-only buttons all have names, inputs have labels, dialogs are named and
+  modal, counts and results are announced, colours pass contrast (muted text 5.6:1 and 6.9:1,
+  every accent at least 3:1 as a focus line).
+- Left: Narrator and a contrast theme need a hand test on your PC; drawn views (Space, Twins,
+  charts) keep their colours in a contrast theme.
 
 ## Phase 11 part C: games
 

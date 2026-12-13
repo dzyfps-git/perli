@@ -67,7 +67,7 @@ export function DetailsPanel(props: { view: FolderView }) {
     <aside class="details-panel" aria-label="Details">
       <Show when={shown()} fallback={<p class="details-empty">Select one item to see its details.</p>}>
         <Show when={picture()} keyed>
-          {(thumb) => <canvas ref={(canvas) => draw(canvas, thumb)} class="details-picture" />}
+          {(thumb) => <canvas ref={(canvas) => draw(canvas, thumb)} class="details-picture" aria-hidden="true" />}
         </Show>
         <p class="details-name">{shown()!.row.name}</p>
         <Show when={tags().filter((tag) => shown()!.row.tags.includes(tag.id))}>

@@ -7,6 +7,7 @@ import { parseMoved, windowExtras } from "./features/tabs/session";
 import { backOnScreen, onAScreen, screensKey, setOwnPlace, type WindowPlace } from "./ui/windowPlace";
 import "./styles/tokens.css";
 import "./styles/base.css";
+import "./styles/contrast.css";
 
 /** Waits for the window to stop moving before its place is written down. */
 const SETTLE_MS = 400;
