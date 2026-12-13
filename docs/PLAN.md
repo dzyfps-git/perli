@@ -4,36 +4,56 @@ The original plan was lost when the PC was reset. This file was rebuilt on 2026-
 pull requests (#1 to #70) and their "Known limits" and "Deferred" sections. It lives in the repo
 now, so it can't be lost the same way again.
 
-Phase 12 is a proposal that follows how Phase 10 was done. The principles every feature follows are
-in `docs/PRINCIPLES.md`.
+The principles every feature follows are in `docs/PRINCIPLES.md`.
 
 ## Where things stand
 
 - **Released:** 0.7.0, on 2026-11-26 (the Office phase).
-- **Merged into `main` (2026-12-11):** Phase 11 "Places", parts A and B.
-  - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
-  - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
-- **In review:** Phase 11 part C, games ([#71](https://github.com/dzyfps-git/perli/pull/71)).
-- **Built, in review:** Phase 12. Part A is #72, part B is #73, part C is #74. You say when each
-  PR merges.
+- **Merged into `main` (2026-12-13):** Phase 11 "Places" (#69, #70, #71) and Phase 12 (#72, #73,
+  #74). Not released yet.
+- **Wrap-up of Phases 11 and 12:** check set `p` is written (`scripts/checks/p.mjs`). It still has
+  to be run on your PC.
 
 ## Next, in order
 
 Hand testing happens once, at the very end, so nothing waits on it.
 
-1. **Phase 12:** the limits of Phases 10, 11 and Office, in three parts. See below.
-   - **A. Servers and phones.** Built.
-   - **B. Office previews.** Built.
-   - **C. Index, sync, Space and the games extras.**
-2. **At the very end, all together:**
-   - **Check set `p`.** The Phase 11 real-app check (`scripts/checks/p.mjs` and `p-files.py`),
-     covering parts A, B and C, added to the table in `scripts/checks/README.md`. Steam's folder
-     comes from the registry, so the fake library needs a way in that never touches the real one.
+1. **Wrap up Phases 11 and 12, on your PC:**
+   - Build with `npx tauri build --no-bundle`, then run `node scripts/checks/run.mjs p`.
    - **Speed:** `npm run bench` against `budgets.json`.
-   - **Hand tests.** The lists are in #69, #70 and each later PR: phones, WSL, disk images,
-     libraries, servers, live changes, games.
-3. **Merge** each PR when you say, and **release** from a clean `main` with
-   `npm run release -- "notes"`. The release tag is the phase's backup.
+   - **Hand tests.** The lists are in #69 to #74: phones, WSL, disk images, libraries, servers,
+     live changes, games, Office files, USB sync.
+   - **Release 0.8.0** from a clean `main` with `npm run release -- "notes"`. Its tag is the
+     backup of Phases 11 and 12.
+2. **Phase 13: Games extras.** Games in Space with idle games marked, GOG Galaxy's covers, Xbox
+   Game Bar captures, and grouping in the Games place. See "Phase 13" below.
+3. **Phase 14: new tools and old limits** (chosen 2026-12-13):
+   - More launchers: EA app, Ubisoft Connect, Battle.net.
+   - Cloud limits: S3 copies between buckets stay on the server, Dropbox folders over 2,000 files
+     list in full, an "every file" cloud search goes further.
+   - Office leftovers: old RC4 passwords (97 to 2003), sheets past 5,000 rows that load as you
+     scroll.
+   - Live cloud changes from each service's change feed. Waits on the app registrations.
+   - Previous versions: an older copy of a file from restore points or File History.
+   - Words in pictures: find screenshots and scans by their text, read on the PC by Windows' own
+     OCR. Nothing goes online.
+   - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps).
+4. **Phase 15: LaTeX preview.** Skipped in the Office phase.
+5. **Phase 16: Accessibility pass ("PR G").** Deferred since Phase 8 (#62). Space, Twins, compare
+   and git marks already have screen reader support, but there was never a full pass.
+
+Each phase ends the same way: its check set, speed, hand tests, a release.
+
+## Phase 13: Games extras
+
+From what Phase 11 C left for later:
+
+- **Games in Space:** a games group on This PC, or a Games lens: what each game takes on each
+  drive, the ones not played for six months marked, "Uninstall" through the launcher.
+- **GOG Galaxy covers** from Galaxy's own local image cache, when Galaxy is there.
+- **Xbox Game Bar captures** (`Videos\Captures`) as "Open screenshots" for the game they belong to.
+- **Grouping** in the Games place: by launcher, drive, or played lately and not.
+- Last played for Epic, GOG and Xbox only if a launcher writes it down where Perli can read it.
 
 ## Phase 11 part C: games
 
@@ -113,7 +133,7 @@ Left for later (Phase 12 or after):
   real games.
 - Hand tests on a PC with real Steam, Epic, GOG and Xbox games.
 
-## Phase 12: open known limits (proposed)
+## Phase 12: open known limits (merged)
 
 Phase 10 was the fixes for Phases 8 and 9's known limits. Following the same pattern, these are the
 limits still open after Phase 10, Office and Phase 11.
@@ -168,12 +188,6 @@ limits still open after Phase 10, Office and Phase 11.
 - Done: game covers have a right-click menu, and "Open game" is a palette word. Games in Space,
   GOG covers, Game Bar captures and grouping wait.
 
-## Set aside, still on the list
-
-- **Accessibility pass ("PR G").** Deferred in Phase 8 (#62) and still listed. Some parts already
-  have screen reader support (Space, Twins, compare and git marks), but there was never a full pass.
-- **LaTeX preview.** Skipped in the Office phase.
-
 ## Waiting on you
 
 - **App registrations** for OneDrive, Dropbox and Google Drive. Until their client IDs are filled
@@ -199,7 +213,8 @@ limits still open after Phase 10, Office and Phase 11.
 | 9 | Space, Time river, Twins, Colour wall, moments | #63 to #65 |
 | 10 | Limits of Phases 8 and 9, admin index helper (0.6.0) | #66, #67 |
 | Office | Office previewers and Perli's own Office readers (0.7.0) | #68 |
-| 11 | Places A and B | #69, #70 (open) |
+| 11 | Places A and B, games | #69, #70, #71 |
+| 12 | Limits of Phases 10, 11 and Office | #72, #73, #74 |
 
 ## How the work is done
 

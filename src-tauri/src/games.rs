@@ -97,19 +97,34 @@ pub struct Game {
     removal: Option<Start>,
 }
 
+/// Set by the real-app checks to a folder holding a made-up `Steam` folder and Epic `Manifests`,
+/// read in place of this PC's launchers, so a check never sees or touches real games.
+const CHECK_ROOT: &str = "PERLI_GAMES_ROOT";
+
 /// Every game found, by name.
 pub fn list() -> Vec<Game> {
     let spots = SaveSpots::read(&save_bases(), &deep_save_bases());
     let mut games = Vec::new();
+    if let Some(root) = std::env::var_os(CHECK_ROOT).map(PathBuf::from) {
+        games.extend(steam_games(&root.join("Steam"), &spots));
+        games.extend(epic_games(&root.join("Manifests"), &spots));
+    } else {
+        games.extend(this_pcs_games(&spots));
+    }
+    games.sort_by_cached_key(|game| game.name.to_lowercase());
+    games
+}
+
+fn this_pcs_games(spots: &SaveSpots) -> Vec<Game> {
+    let mut games = Vec::new();
     if let Some(root) = steam_root() {
-        games.extend(steam_games(&root, &spots));
+        games.extend(steam_games(&root, spots));
     }
     if let Some(data) = std::env::var_os("ProgramData") {
-        games.extend(epic_games(&Path::new(&data).join(r"Epic\EpicGamesLauncher\Data\Manifests"), &spots));
+        games.extend(epic_games(&Path::new(&data).join(r"Epic\EpicGamesLauncher\Data\Manifests"), spots));
     }
-    games.extend(gog_games(&spots));
-    games.extend(xbox_games(&spots));
-    games.sort_by_cached_key(|game| game.name.to_lowercase());
+    games.extend(gog_games(spots));
+    games.extend(xbox_games(spots));
     games
 }
 
