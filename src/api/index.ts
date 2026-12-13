@@ -528,6 +528,21 @@ export interface Game {
   playable: boolean;
 }
 
+/** An older copy of a file that Windows kept. */
+export interface Version {
+  copy: string;
+  modified: number | null;
+  size: number;
+  from: "restorePoint" | "fileHistory";
+}
+
+/** Older copies of a file in restore points and File History, newest first. */
+export const previousVersions = (path: string) => invoke<Version[]>("previous_versions", { path });
+/** Opens an older copy in its app, as a read-only copy of its own. */
+export const openVersion = (copy: string, name: string) => invoke<void>("open_version", { copy, name });
+/** Saves an older copy into `folder` as `name`, or the first free name like it. Gives its path. */
+export const saveVersion = (copy: string, folder: string, name: string) => invoke<string>("save_version", { copy, folder, name });
+
 export const listGames = () => invoke<Game[]>("list_games");
 /** Starts a game through its own launcher. */
 export const playGame = (id: string) => invoke<void>("play_game", { id });

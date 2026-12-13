@@ -215,6 +215,32 @@
   animation: properties-settle var(--motion-slide);
 }
 
+.properties-versions {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
+  max-height: 220px;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  animation: properties-settle var(--motion-slide);
+}
+
+.properties-version {
+  display: contents;
+}
+
+.properties-version-facts,
+.properties-versions-note {
+  color: var(--text-muted);
+}
+
+.properties-versions-note {
+  margin: var(--space-2) 0 0;
+}
+
 .properties-failure {
   margin: var(--space-2) 0 0;
   color: var(--danger);
@@ -439,6 +465,7 @@
   .properties-facts dd,
   .properties-space::before,
   .properties-more .details-facts,
+  .properties-versions,
   .app-row,
   .drive-row {
     animation: none;

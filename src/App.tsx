@@ -533,7 +533,7 @@ export function App() {
   const [filtering, setFiltering] = createSignal<FolderView>();
   const [selectingPattern, setSelectingPattern] = createSignal<FolderView>();
   const [namingTag, setNamingTag] = createSignal<FolderView>();
-  const [showingProperties, setShowingProperties] = createSignal<{ target: ShellTarget; at: { x: number; y: number } }>();
+  const [showingProperties, setShowingProperties] = createSignal<{ target: ShellTarget; at: { x: number; y: number }; versions?: boolean }>();
   const [pickingApp, setPickingApp] = createSignal<string[]>();
   const [drives, setDrives] = createSignal<"map" | "disconnect">();
   /** The cloud file whose older versions show. */
@@ -590,7 +590,7 @@ export function App() {
   // The pane beside the one acting, which a button in a pane that isn't active must still find.
   const actions = createFileActions(jobs, setDeleting, (view) => tabs.active().panes().find((other) => other !== view), setRenaming, setZipping);
   const shell = createShellItems(jobs, actions, {
-    properties: (target, at) => setShowingProperties({ target, at }),
+    properties: (target, at, versions) => setShowingProperties({ target, at, versions }),
     pickApp: setPickingApp,
   });
   const refreshPlaces = () => listPlaces().then(setPlaces).catch(console.error);
@@ -3128,9 +3128,10 @@ export function App() {
         )}
       </Show>
       <Show when={showingProperties()} keyed>
-        {({ target, at }) => (
+        {({ target, at, versions }) => (
           <Properties
             target={target}
+            versions={versions}
             onPickApp={setPickingApp}
             onWindows={(lasting) => shell.windowsProperties(lasting, at)}
             onChanged={showTagChange}

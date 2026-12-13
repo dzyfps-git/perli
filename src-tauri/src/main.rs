@@ -49,6 +49,7 @@ mod templates;
 mod sync;
 mod thumbs;
 mod unlock;
+mod versions;
 mod watch;
 mod zipped;
 
@@ -1345,6 +1346,28 @@ async fn drive_space(path: String) -> Result<places::DriveSpace, String> {
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| error.message())
+}
+
+/// Older copies of a file in restore points and File History, newest first.
+#[tauri::command]
+async fn previous_versions(path: PathBuf) -> Result<Vec<versions::Version>, String> {
+    blocking(move || Ok(versions::list(&path))).await
+}
+
+/// Opens an older copy in its app, as a read-only copy of its own.
+#[tauri::command]
+async fn open_version(copy: PathBuf, name: String) -> Result<(), String> {
+    blocking(move || {
+        let opened = versions::open_copy(&copy, &name)?;
+        shell::open(&opened.to_string_lossy()).map_err(|error| error.message())
+    })
+    .await
+}
+
+/// Saves an older copy beside the file as `name`, or the first free name like it.
+#[tauri::command]
+async fn save_version(copy: PathBuf, folder: PathBuf, name: String) -> Result<PathBuf, String> {
+    blocking(move || versions::save(&copy, &folder, &name)).await
 }
 
 /// The games Steam, Epic, GOG and Xbox installed on this PC.
@@ -3313,6 +3336,9 @@ fn main() {
             reopen_window,
             list_places,
             list_games,
+            previous_versions,
+            open_version,
+            save_version,
             play_game,
             remove_game,
             game_size,

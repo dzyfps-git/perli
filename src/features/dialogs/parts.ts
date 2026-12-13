@@ -68,6 +68,14 @@ export function datedName(name: string, now = new Date()) {
   return `${stem} ${day}${dot > 0 ? name.slice(dot) : ""}`;
 }
 
+/** An older version's name, with when it was saved: `Plan (2026-12-01 10.30).docx`. */
+export function versionName(name: string, saved: Date) {
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const day = `${saved.getFullYear()}-${two(saved.getMonth() + 1)}-${two(saved.getDate())}`;
+  return `${stem} (${day} ${two(saved.getHours())}.${two(saved.getMinutes())})${dot > 0 ? name.slice(dot) : ""}`;
+}
+
 /** Where the name stops and its extension starts, to select only the name. */
 export function stemEnd(name: string) {
   const dot = name.lastIndexOf(".");
