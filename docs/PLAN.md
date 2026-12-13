@@ -39,7 +39,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
      OCR. Nothing goes online. Built as part E (see below).
    - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps). Built as part F
      (see below).
-4. **Phase 15: LaTeX preview.** Skipped in the Office phase.
+4. **Phase 15: LaTeX preview.** Built, in review. See "Phase 15" below.
 5. **Phase 16: Accessibility pass ("PR G").** Deferred since Phase 8 (#62). Space, Twins, compare
    and git marks already have screen reader support, but there was never a full pass.
 
@@ -137,6 +137,24 @@ Built on 2026-12-13:
   own Share sheet over Perli's window, with Nearby Sharing, Phone Link, Mail and any app that
   takes files.
 - Left: Live cloud changes, the last idea of Phase 14, waits on the app registrations.
+
+## Phase 15: LaTeX preview
+
+Built on 2026-12-13:
+
+- A `.tex` file shows as a page to read, like Markdown: the title block from `\maketitle`,
+  headings, paragraphs, bold and italic, lists, tables (with `\multicolumn`), figures with
+  captions and pictures beside the file, quotes, theorems, the abstract, footnotes, references
+  and code. U shows the source; E edits it.
+- **Math** (`$...$`, `\[...\]`, `equation`, `align`, `gather` and the rest) is drawn as MathML
+  by the window itself, in Cambria Math, through `pulldown-latex`. The writer's own commands
+  with no arguments (`\newcommand{\R}{\mathbb{R}}`, `\def`, `\DeclareMathOperator`) are
+  written out first. Math it can't read shows as written.
+- Links open only to the web; pictures come only from beside the file, found with or without
+  their extension.
+- Left: it is a reading of the source, not a TeX run, so there is no numbering of sections or
+  equations, `\ref` shows its label, and commands with arguments of the writer's own, `\input`
+  and BibTeX files are not followed. PDF output stays with a TeX install.
 
 ## Phase 11 part C: games
 

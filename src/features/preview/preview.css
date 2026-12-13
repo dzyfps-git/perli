@@ -4643,3 +4643,81 @@ th[aria-sort="descending"] .table-sort::after {
   border-color: color-mix(in srgb, var(--accent) 50%, transparent);
   color: var(--accent);
 }
+
+/* LaTeX: a document read as a page, its math drawn by the window as MathML. */
+.preview-markdown math {
+  font-family: "Cambria Math", math;
+  font-size: 1.1em;
+}
+
+.preview-markdown math[display="block"] {
+  margin: var(--space-3) 0;
+  overflow-x: auto;
+}
+
+.tex-title {
+  margin-bottom: var(--space-4);
+  text-align: center;
+}
+
+.tex-author,
+.tex-date {
+  margin: var(--space-1) 0;
+  color: var(--text-muted);
+}
+
+.tex-abstract {
+  margin: 0 var(--space-4) var(--space-4);
+  font-size: 0.95em;
+}
+
+.tex-abstract h2 {
+  font-size: 1em;
+  text-align: center;
+}
+
+.tex-figure {
+  margin: var(--space-3) 0;
+  text-align: center;
+}
+
+.tex-figure figcaption {
+  color: var(--text-muted);
+  font-size: 0.95em;
+}
+
+.tex-center {
+  text-align: center;
+}
+
+.tex-flushright {
+  text-align: right;
+}
+
+.tex-table {
+  margin: var(--space-3) auto;
+}
+
+.tex-ref,
+.tex-math {
+  color: var(--text-muted);
+}
+
+.tex-sc {
+  font-variant: small-caps;
+}
+
+.tex-theorem {
+  margin: var(--space-3) 0;
+}
+
+.tex-theorem > p:first-of-type {
+  display: inline;
+}
+
+.tex-notes {
+  margin-top: var(--space-4);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+  font-size: 0.9em;
+}

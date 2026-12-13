@@ -47,6 +47,8 @@ rusqlite = { version = "0.41.1", features = ["bundled"] }
 # Windows' own TLS, which needs no crypto library of its own.
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
+# LaTeX math as MathML, which WebView2 draws itself. Its only dependency, bumpalo, is already in.
+pulldown-latex = "0.8"
 quick-xml = "0.42.0"
 # Already in the tree through the updater. Cloud places talk to their services with it, over
 # Windows' own TLS, and sign their requests and their sign-ins with the rest.

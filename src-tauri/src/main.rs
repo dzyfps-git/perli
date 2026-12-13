@@ -15,6 +15,7 @@ mod git;
 mod index;
 mod journal;
 mod jobs;
+mod latex;
 mod launch;
 mod looks;
 mod mail;
