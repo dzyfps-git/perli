@@ -10,16 +10,18 @@ the work needs them.
   it. Notes go here.
 - You test everything by hand once, at the end. Don't stop to wait for hand tests; keep building.
 - You say when a PR merges; you watch CI yourself.
-- Keep a backup after every phase. A cloud session can't push tags, so the release tag (`v0.x.0`)
-  is the backup; `v0.7.0` is `main` before Phase 11.
+- Keep a backup after every phase. A cloud session can't push tags (auto mode blocks making one
+  through the API too), so the release tag (`v0.x.0`) you make is the backup; `v0.7.0` is `main`
+  before Phase 11.
 - Plain words, short answers.
 
 ## Where things are
 
 - Plan, next steps, open limits: `docs/PLAN.md`.
 - Product and design rules: `docs/PRINCIPLES.md`. Design system: the "House" artifact.
-- State (2026-12-11): games is #71; Phase 12 A is #72, B is #73, C is #74, each stacked on the
-  last and waiting for you to merge. Then: check set `p`, speed, your hand tests, release 0.8.0.
+- State (2026-12-13): #71 to #74 merged. Phase order you chose: 13 Games extras, 14 new tools and
+  old limits, 15 LaTeX preview, 16 accessibility. 0.8.0 waits on your run of set `p`, bench and
+  hand tests.
 - Mockup of the Games place: https://claude.ai/artifact/5Znb7pkBtDAj2jYiNfCW4A
 
 ## Things learned
@@ -31,5 +33,6 @@ the work needs them.
 - The Windows Rust code type-checks here on Linux: `rustup target add x86_64-pc-windows-msvc`,
   then `cargo clippy --target x86_64-pc-windows-msvc --tests` with `CC_`/`AR_x86_64_pc_windows_msvc`
   pointed at stub scripts that only write empty outputs. Tests still need Windows CI.
+- Checks never see real games: the harness sets `PERLI_GAMES_ROOT` to the run's own folder.
 - LibreOffice 24.2 is installed here: it makes real test files (locked .odt, .ppt) through
   Python `uno`. It can't save Excel 95.

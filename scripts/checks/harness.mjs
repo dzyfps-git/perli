@@ -35,6 +35,8 @@ const env = {
   TEMP: temp,
   TMP: temp,
   WEBVIEW2_USER_DATA_FOLDER: data,
+  // Games come from the run's own made-up launchers (set p makes some), never the PC's real ones.
+  PERLI_GAMES_ROOT: join(home, "games"),
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}`,
 };
 
