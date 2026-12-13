@@ -5,6 +5,7 @@
 
 mod legacy;
 mod locked;
+mod rc4;
 mod metafile;
 mod sealed;
 mod sheet;
@@ -148,7 +149,7 @@ pub fn read_for(path: &Path, password: Option<&str>, session: Option<u64>) -> Re
     let family = family_of(path).ok_or("Perli doesn't read this kind of document")?;
     let mut package = match Package::open(path, password, session) {
         Ok(package) => package,
-        Err(Opened::Compound) => return legacy::read(path, family),
+        Err(Opened::Compound) => return legacy::read(path, family, password),
         Err(Opened::Locked) => return Err(WRONG_PASSWORD.into()),
         Err(Opened::Failed(reason)) => return Err(reason),
     };

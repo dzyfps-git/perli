@@ -3172,6 +3172,7 @@ dependencies = [
  "flate2",
  "hmac",
  "lzma-rust2",
+ "md5",
  "pbkdf2",
  "percent-encoding",
  "pulldown-cmark",

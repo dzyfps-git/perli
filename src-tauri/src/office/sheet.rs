@@ -7,9 +7,12 @@ use serde::Serialize;
 
 use super::{attribute, relation, walk, Doc, Node, Package, Reading};
 
-/// The most rows and columns of each sheet that show.
-pub(crate) const MOST_ROWS: usize = 5000;
+/// The most rows and columns of each sheet that show. The grid draws rows as they scroll in.
+pub(crate) const MOST_ROWS: usize = 100_000;
 pub(crate) const MOST_COLUMNS: usize = 200;
+/// The most filled cells a sheet keeps, so a wide and long one can't fill the memory. Rows from
+/// the first that doesn't fit whole are left out.
+pub(crate) const MOST_CELLS: usize = 1_000_000;
 
 /// A cell as the grid shows it: a number sorts as one.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -59,6 +62,8 @@ pub(crate) struct Grid {
     cells: HashMap<(usize, usize), Cell>,
     rows: usize,
     columns: usize,
+    /// The first row a cell of was left out for `MOST_CELLS`.
+    full_at: Option<usize>,
 }
 
 impl Grid {
@@ -68,13 +73,19 @@ impl Grid {
         }
         self.rows = self.rows.max(row + 1);
         self.columns = self.columns.max(column + 1);
-        if row < MOST_ROWS && column < MOST_COLUMNS {
-            self.cells.insert((row, column), cell);
+        if row < MOST_ROWS && column < MOST_COLUMNS && self.full_at.is_none_or(|full| row < full) {
+            if self.cells.len() < MOST_CELLS || self.cells.contains_key(&(row, column)) {
+                self.cells.insert((row, column), cell);
+            } else {
+                self.full_at = Some(row);
+                self.cells.retain(|&(kept, _), _| kept < row);
+            }
         }
     }
 
     pub(crate) fn sheet(mut self, name: String, hidden: bool) -> Sheet {
-        let (rows, columns) = (self.rows.min(MOST_ROWS), self.columns.min(MOST_COLUMNS));
+        let most = self.full_at.unwrap_or(MOST_ROWS).min(MOST_ROWS);
+        let (rows, columns) = (self.rows.min(most), self.columns.min(MOST_COLUMNS));
         let rows = (0..rows).map(|row| (0..columns).map(|column| self.cells.remove(&(row, column)).unwrap_or(Cell::Empty(None))).collect()).collect();
         Sheet { name, hidden, rows, total_rows: self.rows, total_columns: self.columns }
     }
@@ -84,8 +95,8 @@ impl Grid {
 pub(crate) fn note_of(sheets: &[Sheet]) -> Option<String> {
     sheets
         .iter()
-        .any(|sheet| sheet.total_rows > MOST_ROWS || sheet.total_columns > MOST_COLUMNS)
-        .then(|| format!("Big sheets show their first {} rows and {} columns.", super::group(MOST_ROWS as u64), MOST_COLUMNS))
+        .any(|sheet| sheet.total_rows > sheet.rows.len() || sheet.total_columns > MOST_COLUMNS)
+        .then(|| format!("Big sheets show their first {} rows and {} columns at most.", super::group(MOST_ROWS as u64), MOST_COLUMNS))
 }
 
 /// "B12" as row 11 and column 1.
@@ -409,6 +420,21 @@ mod tests {
         assert_eq!(date_text(45_292.5, false), "2024-01-01 12:00");
         assert_eq!(date_text(0.25, false), "06:00");
         assert_eq!(date_text(0.0, true), "1904-01-01");
+    }
+
+    #[test]
+    fn a_sheet_too_full_keeps_its_first_whole_rows() {
+        let mut grid = Grid::default();
+        for row in 0..60_000 {
+            for column in 0..20 {
+                grid.put(row, column, Cell::Number(1.0));
+            }
+        }
+        let sheet = grid.sheet("Big".into(), false);
+        assert_eq!(sheet.rows.len(), MOST_CELLS / 20, "rows stop where the cells ran out, and each row shown is whole");
+        assert!(sheet.rows.last().unwrap().iter().all(|cell| *cell == Cell::Number(1.0)));
+        assert_eq!(sheet.total_rows, 60_000);
+        assert!(note_of(&[sheet]).is_some());
     }
 
     #[test]

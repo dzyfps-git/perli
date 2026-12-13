@@ -31,7 +31,7 @@ Hand testing happens once, at the very end, so nothing waits on it.
    - Cloud limits: S3 copies between buckets stay on the server, Dropbox folders over 2,000 files
      list in full, an "every file" cloud search goes further. Built as part B (see below).
    - Office leftovers: old RC4 passwords (97 to 2003), sheets past 5,000 rows that load as you
-     scroll.
+     scroll. Built as part C (see below).
    - Live cloud changes from each service's change feed. Waits on the app registrations.
    - Previous versions: an older copy of a file from restore points or File History.
    - Words in pictures: find screenshots and scans by their text, read on the PC by Windows' own
@@ -88,6 +88,19 @@ Built on 2026-12-13:
   OneDrive, Google Drive, WebDAV, FTP and SFTP still walk.
 - Left: Undo of a deleted Dropbox folder still stops at 2,000 files. Dropbox has no way to bring
   back a folder in one go, and it can't be tried until Dropbox is registered.
+
+## Phase 14 part C: Office leftovers
+
+Built on 2026-12-13:
+
+- **Old passwords:** a .doc or .xls under an RC4 password (Office 97, and the CryptoAPI kind of
+  Office XP and 2003) opens with its password, in memory only. Checked on files LibreOffice locked;
+  the CryptoAPI kind is checked on made-up files only.
+- **Big sheets:** up to 100,000 rows (and a million cells) are read. The table draws 500 rows at a
+  time and more as you scroll; Go to a cell far down draws down to it first. Sort and filters
+  still work over the whole sheet.
+- Left: a .ppt under a password, and a .doc under Word's old XOR "obfuscation", are still
+  refused.
 
 ## Phase 11 part C: games
 
@@ -200,8 +213,8 @@ limits still open after Phase 10, Office and Phase 11.
 - Done: .ppt shows text boxes outside the outline, and every word of a .ppt LibreOffice saved,
   which keeps nothing in its outline.
 - .xls from Excel 95 or older is refused: no tool here saves one to test against.
-- Old RC4 Office passwords (97 to 2003) are refused.
-- Sheets show the first 5,000 rows and 200 columns.
+- Done in Phase 14 C: old RC4 Office passwords open for .doc and .xls.
+- Done in Phase 14 C: sheets show up to 100,000 rows and 200 columns, drawn as you scroll.
 - Office's previewer servers keep running after the last preview, as they do for Explorer.
 
 ### Index, sync, Space and games: part C, built

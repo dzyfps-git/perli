@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrange, asDelimited, cellText, columnFacts, guessDelimiter, lineEnding, numberColumns, parquetType, parseTable, tableDelimiter } from "./table.ts";
+import { arrange, asDelimited, cellText, columnFacts, guessDelimiter, lineEnding, numberColumns, parquetType, parseTable, tableDelimiter, drawnFor, ROWS_AT_ONCE } from "./table.ts";
 
 test("quotes hold delimiters, line breaks and doubled quotes", () => {
   const text = 'name,note\r\n"Smith, Jo","said ""hi""\nthen left"\nplain,\n';
@@ -87,4 +87,11 @@ test("a Parquet column's type reads as its meaning first", () => {
   assert.equal(parquetType({ type: "BYTE_ARRAY" }, false), "BINARY");
   assert.equal(parquetType({ converted_type: "LIST" }, true), "LIST");
   assert.equal(parquetType({}, true), "STRUCT");
+});
+
+test("a long table draws rows in steps, and as far as a row asked for", () => {
+  assert.equal(drawnFor(0, ROWS_AT_ONCE), ROWS_AT_ONCE);
+  assert.equal(drawnFor(ROWS_AT_ONCE, ROWS_AT_ONCE), 2 * ROWS_AT_ONCE);
+  assert.equal(drawnFor(12_345, ROWS_AT_ONCE), 12_500);
+  assert.equal(drawnFor(10, 3 * ROWS_AT_ONCE), 3 * ROWS_AT_ONCE, "never fewer than drawn already");
 });
