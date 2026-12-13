@@ -6,6 +6,8 @@ export const LAUNCHERS: Record<GameLauncher, string> = { steam: "Steam", epic: "
 export const LAUNCHER_ORDER: GameLauncher[] = ["steam", "epic", "gog", "xbox"];
 
 export type GameSort = "played" | "size" | "name";
+export type GameGroup = "none" | "launcher" | "drive" | "played";
+export const GROUPS: Record<GameGroup, string> = { none: "No groups", launcher: "Launcher", drive: "Drive", played: "Last played" };
 export const SORTS: Record<GameSort, string> = { played: "Last played", size: "Size", name: "Name" };
 
 /** A game not played for this long is marked, so Space can show what could go. */
@@ -133,4 +135,58 @@ export function movedSelection(key: string, at: number, count: number, columns: 
   if (!(key in step) || count === 0) return undefined;
   const next = at + step[key];
   return next < 0 || next >= count ? at : next;
+}
+
+/** One group of the wall, with its games in the wall's order. */
+export interface GameGroupOf {
+  key: string;
+  label: string;
+  games: Game[];
+}
+
+/**
+ * The wall split `by` launcher, drive or when last played, each group keeping the order it was
+ * given. Launchers go in their usual order, drives by letter, and played from lately to not known.
+ */
+export function groupedGames(games: Game[], by: GameGroup, now: Date): GameGroupOf[] {
+  if (by === "none") return games.length ? [{ key: "all", label: "", games }] : [];
+  const keyOf = (game: Game): [string, string] => {
+    if (by === "launcher") return [game.launcher, LAUNCHERS[game.launcher]];
+    if (by === "drive") {
+      const drive = driveOf(game.folder);
+      return drive ? [drive, drive] : ["elsewhere", "Elsewhere"];
+    }
+    if (!game.played) return ["3", "Last played not known"];
+    return idleText(game.played, now) ? ["2", `Not played for ${IDLE_MONTHS} months`] : ["1", "Played lately"];
+  };
+  const groups = new Map<string, GameGroupOf>();
+  for (const game of games) {
+    const [key, label] = keyOf(game);
+    const group = groups.get(key) ?? { key, label, games: [] };
+    group.games.push(game);
+    groups.set(key, group);
+  }
+  const rank = (key: string) => (by === "launcher" ? LAUNCHER_ORDER.indexOf(key as GameLauncher) : key === "elsewhere" ? 1 : 0);
+  return [...groups.values()].sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key));
+}
+
+/**
+ * Where Up or Down moves the selection, from where the cards sit: to the nearest card in the row
+ * above or below, which may be in another group. Stays put at the top or the bottom.
+ */
+export function movedVertically(key: "ArrowUp" | "ArrowDown", at: number, boxes: { top: number; left: number }[]): number {
+  const from = boxes[at];
+  if (!from) return at;
+  const down = key === "ArrowDown";
+  const rows = boxes.map((box) => box.top).filter((top) => (down ? top > from.top : top < from.top));
+  if (rows.length === 0) return at;
+  const row = down ? Math.min(...rows) : Math.max(...rows);
+  let best = at;
+  let distance = Infinity;
+  boxes.forEach((box, index) => {
+    if (box.top !== row) return;
+    const away = Math.abs(box.left - from.left);
+    if (away < distance) [best, distance] = [index, away];
+  });
+  return best;
 }

@@ -14,7 +14,7 @@ use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use windows::Win32::System::WindowsProgramming::DRIVE_FIXED;
-use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_SavedGames, ShellExecuteW};
+use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_SavedGames, FOLDERID_Videos, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::{places, registry};
@@ -86,6 +86,8 @@ pub struct Game {
     saves: Option<String>,
     /// Where its launcher keeps its screenshots.
     shots: Option<String>,
+    /// The Xbox Game Bar's captures folder, when it holds pictures or clips of this game.
+    captures: Option<String>,
     busy: Option<Busy>,
     /// What the uninstall button says, when its launcher can remove it.
     remove: Option<String>,
@@ -105,14 +107,67 @@ const CHECK_ROOT: &str = "PERLI_GAMES_ROOT";
 pub fn list() -> Vec<Game> {
     let spots = SaveSpots::read(&save_bases(), &deep_save_bases());
     let mut games = Vec::new();
-    if let Some(root) = std::env::var_os(CHECK_ROOT).map(PathBuf::from) {
+    let captures = if let Some(root) = std::env::var_os(CHECK_ROOT).map(PathBuf::from) {
         games.extend(steam_games(&root.join("Steam"), &spots));
         games.extend(epic_games(&root.join("Manifests"), &spots));
+        root.join("Captures")
     } else {
         games.extend(this_pcs_games(&spots));
+        places::known_folder(&FOLDERID_Videos).map(|videos| Path::new(&videos).join("Captures")).unwrap_or_default()
+    };
+    let captured = Captured::read(&captures);
+    for game in &mut games {
+        if captured.holds(&game.name) {
+            game.captures = Some(captures.to_string_lossy().into_owned());
+        }
     }
     games.sort_by_cached_key(|game| game.name.to_lowercase());
     games
+}
+
+// --- Xbox Game Bar captures ---------------------------------------------------------------------
+
+/// The games the Game Bar's captures folder holds pictures or clips of. The Game Bar names each
+/// after the game's window and the time: "Lantern Bay 2025-03-02 18-22-10.png", or in older
+/// Windows "Lantern Bay 3_2_2025 6_22_10 PM.png".
+struct Captured(std::collections::HashSet<String>);
+
+impl Captured {
+    fn read(folder: &Path) -> Self {
+        let names = fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let (stem, _) = name.rsplit_once('.')?;
+                Some(plain(captured_game(stem)))
+            })
+            .filter(|name| name.len() >= SURE_NAME)
+            .collect();
+        Self(names)
+    }
+
+    fn holds(&self, game: &str) -> bool {
+        self.0.contains(&plain(game))
+    }
+}
+
+/// A capture's name without the time the Game Bar puts after the game's.
+fn captured_game(stem: &str) -> &str {
+    let mut words: Vec<&str> = stem.split(' ').collect();
+    while words.len() > 1 {
+        let last = words[words.len() - 1];
+        // A date or a time has separators, so a number that is part of the name stays.
+        let stamp = last.chars().all(|c| c.is_ascii_digit() || matches!(c, '-' | '_' | '.')) && last.contains(['-', '_', '.']);
+        if !(stamp || last.eq_ignore_ascii_case("AM") || last.eq_ignore_ascii_case("PM") || last.is_empty()) {
+            break;
+        }
+        words.pop();
+    }
+    let kept: usize = words.iter().map(|word| word.len() + 1).sum::<usize>().saturating_sub(1);
+    &stem[..kept.min(stem.len())]
 }
 
 fn this_pcs_games(spots: &SaveSpots) -> Vec<Game> {
@@ -531,6 +586,7 @@ fn steam_game(root: &Path, apps: &Path, users: &[PathBuf], manifest: &Vdf, spots
         logo: None,
         saves: saves.map(|saves| saves.to_string_lossy().into_owned()),
         shots: shots.map(|shots| shots.to_string_lossy().into_owned()),
+        captures: None,
         busy,
         remove: Some("Uninstall through Steam".into()),
         playable: true,
@@ -605,6 +661,7 @@ fn epic_game(item: &serde_json::Value, spots: &SaveSpots) -> Option<Game> {
         logo: None,
         saves: spots.of(&[&name, &folder_name]).map(|saves| saves.to_string_lossy().into_owned()),
         shots: None,
+        captures: None,
         busy: installing.then_some(Busy { installing: true, paused: false, done: 0, total: 0 }),
         remove: Some("Uninstall in the Epic launcher".into()),
         playable: true,
@@ -621,6 +678,7 @@ const GOG_GAMES: &str = r"SOFTWARE\WOW6432Node\GOG.com\Games";
 const GOG_GALAXY: &str = r"SOFTWARE\WOW6432Node\GOG.com\GalaxyClient\paths";
 
 fn gog_games(spots: &SaveSpots) -> Vec<Game> {
+    let webcache = std::env::var_os("ProgramData").map(|data| Path::new(&data).join(r"GOG.com\Galaxy\webcache")).filter(|cache| cache.is_dir());
     let galaxy = registry::read_text(HKEY_LOCAL_MACHINE, GOG_GALAXY, Some("client"))
         .map(|folder| (PathBuf::from(&folder).join("GalaxyClient.exe"), folder))
         .filter(|(program, _)| program.is_file());
@@ -640,7 +698,89 @@ fn gog_games(spots: &SaveSpots) -> Vec<Game> {
             };
             gog_game(values, galaxy.as_ref().map(|(program, folder)| (program.as_path(), folder.as_str())), spots)
         })
+        .map(|mut game| {
+            if let Some(cache) = &webcache {
+                let (cover, hero) = gog_pictures(cache, game.id.trim_start_matches("gog:"));
+                game.cover = cover;
+                game.hero = hero;
+            }
+            game
+        })
         .collect()
+}
+
+/// GOG Galaxy's own copies of each game's pictures: a folder per account, and in it a folder per
+/// game, sometimes under `gog`. Which file is which isn't written down where Perli can read it
+/// without Galaxy's database, so a tall picture is taken as the cover and a wide one as the hero.
+fn gog_pictures(webcache: &Path, id: &str) -> (Option<String>, Option<String>) {
+    let folders = fs::read_dir(webcache)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|account| account.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()))
+        .flat_map(|account| [account.path().join("gog").join(id), account.path().join(id)]);
+    let mut cover: Option<(u64, PathBuf)> = None;
+    let mut hero: Option<(u64, PathBuf)> = None;
+    for file in folders.flat_map(|folder| fs::read_dir(folder).into_iter().flatten().flatten()) {
+        let path = file.path();
+        let Some((width, height)) = picture_size(&path) else { continue };
+        let area = u64::from(width) * u64::from(height);
+        // A cover is about 2:3 and a hero about 16:9 or wider.
+        if height * 5 >= width * 6 && cover.as_ref().is_none_or(|(best, _)| area > *best) {
+            cover = Some((area, path));
+        } else if width * 2 >= height * 3 && hero.as_ref().is_none_or(|(best, _)| area > *best) {
+            hero = Some((area, path));
+        }
+    }
+    let text = |found: Option<(u64, PathBuf)>| found.map(|(_, path)| path.to_string_lossy().into_owned());
+    (text(cover), text(hero))
+}
+
+/// A PNG, JPEG or WebP picture's width and height, read from its first bytes.
+fn picture_size(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(64 * 1024);
+    fs::File::open(path).ok()?.take(64 * 1024).read_to_end(&mut head).ok()?;
+    picture_size_of(&head)
+}
+
+fn picture_size_of(bytes: &[u8]) -> Option<(u32, u32)> {
+    let be32 = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let be16 = |at: usize| bytes.get(at..at + 2).map(|b| u32::from(u16::from_be_bytes([b[0], b[1]])));
+    let le16 = |at: usize| bytes.get(at..at + 2).map(|b| u32::from(u16::from_le_bytes([b[0], b[1]])));
+    let le24 = |at: usize| bytes.get(at..at + 3).map(|b| u32::from_le_bytes([b[0], b[1], b[2], 0]));
+    let size = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        (be32(16)?, be32(20)?)
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        // Markers follow one another until a start of frame, which holds the size.
+        let mut at = 2;
+        loop {
+            while bytes.get(at) == Some(&0xFF) && bytes.get(at + 1) == Some(&0xFF) {
+                at += 1;
+            }
+            if bytes.get(at) != Some(&0xFF) {
+                return None;
+            }
+            let marker = *bytes.get(at + 1)?;
+            if matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF) {
+                break (be16(at + 7)?, be16(at + 5)?);
+            }
+            at += 2 + usize::try_from(be16(at + 2)?).ok()?;
+        }
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        match bytes.get(12..16)? {
+            b"VP8 " => (le16(26)? & 0x3FFF, le16(28)? & 0x3FFF),
+            b"VP8L" => {
+                let bits = u32::from_le_bytes(bytes.get(21..25)?.try_into().ok()?);
+                ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1)
+            }
+            b"VP8X" => (le24(24)? + 1, le24(27)? + 1),
+            _ => return None,
+        }
+    } else {
+        return None;
+    };
+    (size.0 > 0 && size.1 > 0).then_some(size)
 }
 
 struct GogKey {
@@ -696,6 +836,7 @@ fn gog_game(key: GogKey, galaxy: Option<(&Path, &str)>, spots: &SaveSpots) -> Op
         logo: logo.is_file().then(|| logo.to_string_lossy().into_owned()),
         saves: spots.of(&[&key.name, &folder_name]).map(|saves| saves.to_string_lossy().into_owned()),
         shots: None,
+        captures: None,
         busy: None,
         remove,
         playable: play.is_some(),
@@ -804,6 +945,7 @@ fn xbox_game(folder_name: &str, content: &Path, xml: &str, spots: &SaveSpots) ->
         logo: logo.map(|logo| logo.to_string_lossy().into_owned()),
         saves: spots.of(&[&name, folder_name]).map(|saves| saves.to_string_lossy().into_owned()),
         shots: None,
+        captures: None,
         busy: None,
         remove: Some("Uninstall in Windows Settings".into()),
         playable: config.store.is_some(),
@@ -980,6 +1122,76 @@ mod tests {
         let worded = r#"<Game><ShellVisuals DefaultDisplayName="ms-resource:Name"/></Game>"#;
         let game = xbox_game("Drift", Path::new(r"E:\XboxGames\Drift\Content"), worded, &SaveSpots::read(&[], &[])).unwrap();
         assert_eq!((game.name.as_str(), game.folder.as_str(), game.playable), ("Drift", r"E:\XboxGames\Drift", false));
+    }
+
+    /// A PNG of `width` by `height` with nothing drawn: only its header is read.
+    fn png_head(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        bytes.extend(width.to_be_bytes());
+        bytes.extend(height.to_be_bytes());
+        bytes.extend([8, 2, 0, 0, 0]);
+        bytes
+    }
+
+    #[test]
+    fn a_pictures_size_is_read_from_its_first_bytes() {
+        assert_eq!(picture_size_of(&png_head(600, 900)), Some((600, 900)));
+        // A JPEG with an APP0 block before its start of frame.
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x4A, 0x46, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x03, 0x84, 0x02, 0x58];
+        assert_eq!(picture_size_of(&jpeg), Some((600, 900)));
+        let mut lossy = b"RIFF\0\0\0\0WEBPVP8 \0\0\0\0".to_vec();
+        lossy.extend([0, 0, 0, 0x9D, 0x01, 0x2A]);
+        lossy.extend(1920u16.to_le_bytes());
+        lossy.extend(620u16.to_le_bytes());
+        assert_eq!(picture_size_of(&lossy), Some((1920, 620)));
+        let mut lossless = b"RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2F".to_vec();
+        lossless.extend((599u32 | (899 << 14)).to_le_bytes());
+        assert_eq!(picture_size_of(&lossless), Some((600, 900)));
+        let mut extended = b"RIFF\0\0\0\0WEBPVP8X\0\0\0\0\0\0\0\0".to_vec();
+        extended.extend(&599u32.to_le_bytes()[..3]);
+        extended.extend(&899u32.to_le_bytes()[..3]);
+        assert_eq!(picture_size_of(&extended), Some((600, 900)));
+        assert_eq!(picture_size_of(b"GIF89a"), None);
+        assert_eq!(picture_size_of(&[0xFF, 0xD8, 0xFF]), None, "a cut-off JPEG has no size");
+    }
+
+    #[test]
+    fn galaxys_tall_picture_is_the_cover_and_its_wide_one_the_hero() {
+        let cache = scratch("galaxy webcache");
+        let game = cache.join(r"48211\gog\1207");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("a.png"), png_head(342, 482)).unwrap();
+        fs::write(game.join("b.png"), png_head(1600, 900)).unwrap();
+        fs::write(game.join("c.png"), png_head(512, 512)).unwrap();
+        fs::write(game.join("d.png"), png_head(171, 241)).unwrap();
+        fs::write(game.join("notes.txt"), "not a picture").unwrap();
+        let (cover, hero) = gog_pictures(&cache, "1207");
+        assert!(cover.unwrap().ends_with("a.png"), "the larger of two tall pictures");
+        assert!(hero.unwrap().ends_with("b.png"));
+        assert_eq!(gog_pictures(&cache, "999"), (None, None));
+        fs::create_dir_all(cache.join(r"48211\2001")).unwrap();
+        fs::write(cache.join(r"48211\2001\x.png"), png_head(300, 450)).unwrap();
+        assert!(gog_pictures(&cache, "2001").0.is_some(), "a game's folder may sit right in the account's");
+        let _ = fs::remove_dir_all(cache);
+    }
+
+    #[test]
+    fn game_bar_captures_are_matched_by_the_games_name() {
+        assert_eq!(captured_game("Lantern Bay 2025-03-02 18-22-10"), "Lantern Bay");
+        assert_eq!(captured_game("Lantern Bay 3_2_2025 6_22_10 PM"), "Lantern Bay");
+        assert_eq!(captured_game("Halo 3 2025-03-02 18-22-10"), "Halo 3", "a number in the name stays when a time follows");
+        assert_eq!(captured_game("2048"), "2048");
+        let folder = scratch("captures");
+        fs::write(folder.join("ELDEN RING\u{2122} 2025-03-02 18-22-10.png"), b"").unwrap();
+        fs::write(folder.join("Lantern Bay 3_2_2025 6_22_10 PM.mp4"), b"").unwrap();
+        fs::write(folder.join("Desktop 2025-03-02 18-22-10.png"), b"").unwrap();
+        fs::create_dir_all(folder.join("Quiet Harbor 2025-03-02 18-22-10.png")).unwrap();
+        let captured = Captured::read(&folder);
+        assert!(captured.holds("Elden Ring"));
+        assert!(captured.holds("Lantern Bay"));
+        assert!(!captured.holds("Quiet Harbor"), "folders aren't captures");
+        assert!(!Captured::read(&folder.join("missing")).holds("Lantern Bay"));
+        let _ = fs::remove_dir_all(folder);
     }
 
     #[test]

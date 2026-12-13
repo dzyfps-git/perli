@@ -8,6 +8,8 @@ import {
   busyText,
   columnsOf,
   driveOf,
+  groupedGames,
+  GROUPS,
   hueOf,
   idleText,
   initials,
@@ -15,14 +17,16 @@ import {
   LAUNCHERS,
   meanColor,
   movedSelection,
+  movedVertically,
   playedText,
   shownGames,
   sizeOf,
   SORTS,
   summary,
+  type GameGroup,
   type GameSort,
 } from "./games";
-import { counted, games, gamesLauncher, gamesRead, readGames, setGamesLauncher } from "./gamesState";
+import { counted, games, gamesLauncher, gamesRead, readGames, setGamesLauncher, setWantedGame, wantedGame } from "./gamesState";
 import { saved, stored } from "../filelist/prefs";
 import "./games.css";
 
@@ -31,6 +35,7 @@ const ICON_FOLDER = "\uE838";
 const ICON_SAVES = "\uE74E";
 const ICON_SHOTS = "\uE722";
 const ICON_BACKUP = "\uE8C8";
+const ICON_CAPTURES = "\uE714";
 const ICON_SEARCH = "\uE721";
 const ICON_GAMES = "\uE7FC";
 
@@ -43,6 +48,7 @@ const MOST_STAGGER = 8;
 const RISE_MS = 900;
 
 const [sort, setSort] = stored<GameSort>("games-sort", (["played", "size", "name"] as const).find((one) => one === saved("games-sort")) ?? "played");
+const [groupBy, setGroupBy] = stored<GameGroup>("games-group", (Object.keys(GROUPS) as GameGroup[]).find((one) => one === saved("games-group")) ?? "none");
 
 /** Each picture once per run, by its path. Null while it loads or when it can't. */
 const pictures = new Map<string, ReturnType<typeof createSignal<Thumb | null>>>();
@@ -92,6 +98,8 @@ export function GamesPage(props: {
   /** Opens a folder in the panes. */
   onOpen: (path: string) => void;
   onBackup: (game: Game) => void;
+  /** Opens the Game Bar's captures folder with only this game's pictures and clips shown. */
+  onCaptures: (game: Game) => void;
   report: (failure: unknown) => void;
 }) {
   const [query, setQuery] = createSignal("");
@@ -99,9 +107,11 @@ export function GamesPage(props: {
   const [rising, setRising] = createSignal(true);
   let wall!: HTMLDivElement;
   let search!: HTMLInputElement;
-  const now = new Date();
 
-  const shown = createMemo(() => shownGames(games(), { launcher: gamesLauncher(), query: query(), sort: sort() }, counted()));
+  const now = new Date();
+  /** The wall's groups, and every game in them in the order they show. */
+  const groups = createMemo(() => groupedGames(shownGames(games(), { launcher: gamesLauncher(), query: query(), sort: sort() }, counted()), groupBy(), now));
+  const shown = createMemo(() => groups().flatMap((group) => group.games));
   const launchers = () => LAUNCHER_ORDER.filter((launcher) => games().some((game) => game.launcher === launcher));
   const chosen = () => shown().find((game) => game.id === chosenId()) ?? shown()[0];
 
@@ -118,6 +128,14 @@ export function GamesPage(props: {
     void readGames();
     const timer = window.setTimeout(() => setRising(false), RISE_MS);
     onCleanup(() => window.clearTimeout(timer));
+  });
+
+  // A game asked for from elsewhere, such as Space, is picked once the wall shows it.
+  createEffect(() => {
+    const id = wantedGame();
+    if (!id || !shown().some((game) => game.id === id)) return;
+    setWantedGame(undefined);
+    queueMicrotask(() => focusCard(shown().findIndex((game) => game.id === id)));
   });
 
   // A download or an update shows its progress as it goes.
@@ -142,6 +160,7 @@ export function GamesPage(props: {
       { label: "Open install folder", icon: ICON_FOLDER, divider: true, action: () => props.onOpen(game.folder) },
       ...(game.saves ? [{ label: "Open save folder", icon: ICON_SAVES, action: () => props.onOpen(game.saves!) }] : []),
       ...(game.shots ? [{ label: "Open screenshots", icon: ICON_SHOTS, action: () => props.onOpen(game.shots!) }] : []),
+      ...(game.captures ? [{ label: "Open Game Bar captures", icon: ICON_CAPTURES, action: () => props.onCaptures(game) }] : []),
       ...(game.saves ? [{ label: "Back up saves…", icon: ICON_BACKUP, action: () => props.onBackup(game) }] : []),
       ...(game.remove ? [{ label: game.remove, divider: true, action: () => void removeGame(game.id).catch(props.report) }] : []),
     ];
@@ -174,8 +193,10 @@ export function GamesPage(props: {
       openMenu(chosen()!, card ? card.left + card.width / 2 : 0, card ? card.top + card.height / 2 : 0);
       return;
     }
-    const columns = columnsOf(cards.map((card) => card.offsetTop));
-    const next = movedSelection(event.key, Math.max(0, at), cards.length, columns);
+    const next =
+      event.key === "ArrowUp" || event.key === "ArrowDown"
+        ? movedVertically(event.key, Math.max(0, at), cards.map((card) => card.getBoundingClientRect()))
+        : movedSelection(event.key, Math.max(0, at), cards.length, columnsOf(cards.map((card) => card.offsetTop)));
     if (next === undefined) return;
     event.preventDefault();
     focusCard(next);
@@ -215,6 +236,9 @@ export function GamesPage(props: {
           </label>
           <select class="games-sort" aria-label="Sort by" value={sort()} onChange={(event) => setSort(event.currentTarget.value as GameSort)}>
             <For each={Object.entries(SORTS)}>{([value, label]) => <option value={value}>{label}</option>}</For>
+          </select>
+          <select class="games-sort" aria-label="Group by" value={groupBy()} onChange={(event) => setGroupBy(event.currentTarget.value as GameGroup)}>
+            <For each={Object.entries(GROUPS)}>{([value, label]) => <option value={value}>{label}</option>}</For>
           </select>
         </header>
         <Show when={launchers().length > 1}>
@@ -258,45 +282,57 @@ export function GamesPage(props: {
             </Show>
           }
         >
-          <div ref={wall} class="games-wall" classList={{ "games-rising": rising() }} role="listbox" aria-label="Games" onKeyDown={onWallKey}>
-            <Index each={shown()}>
-              {(game, index) => (
-                <button
-                  class="game-card"
-                  role="option"
-                  data-game={game().id}
-                  aria-selected={chosen()?.id === game().id}
-                  tabindex={chosen()?.id === game().id ? 0 : -1}
-                  style={{ "--at": Math.min(index, MOST_STAGGER) }}
-                  onClick={() => setChosenId(game().id)}
-                  onDblClick={() => game().playable && !game().busy?.installing && void play(game())}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    openMenu(game(), event.clientX, event.clientY);
-                  }}
-                >
-                  <Cover game={game()} />
-                  <span class="game-name">{game().name}</span>
-                  <span class="game-meta">
-                    {[
-                      LAUNCHERS[game().launcher],
-                      game().busy ? busyText(game().busy!) : sizeOf(game(), counted()) ? formatSize(sizeOf(game(), counted())) : "",
-                      game().busy || idleText(game().played, now) ? "" : playedText(game().played, now),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                  <Show when={busyShare(game().busy)} keyed>
-                    {(share) => (
-                      <span class="game-meter" role="progressbar" aria-valuenow={Math.round(share * 100)} aria-label={busyText(game().busy!)}>
-                        <span style={{ transform: `scaleX(${share})` }} />
-                      </span>
-                    )}
+          <div ref={wall} class="games-wall" classList={{ "games-rising": rising(), "games-grouped": groupBy() !== "none" }} role="listbox" aria-label="Games" onKeyDown={onWallKey}>
+            <For each={groups()}>
+              {(group) => (
+                <div class="games-group" role="group" aria-label={group.label || undefined}>
+                  <Show when={group.label}>
+                    <h2 class="games-group-name" aria-hidden="true">
+                      {group.label}
+                      <span class="games-group-count">{group.games.length}</span>
+                    </h2>
                   </Show>
-                  <Show when={idleText(game().played, now)}>{(idle) => <span class="game-idle">{idle()}</span>}</Show>
-                </button>
+                  <Index each={group.games}>
+                    {(game) => (
+                      <button
+                        class="game-card"
+                        role="option"
+                        data-game={game().id}
+                        aria-selected={chosen()?.id === game().id}
+                        tabindex={chosen()?.id === game().id ? 0 : -1}
+                        style={{ "--at": Math.min(shown().indexOf(game()), MOST_STAGGER) }}
+                        onClick={() => setChosenId(game().id)}
+                        onDblClick={() => game().playable && !game().busy?.installing && void play(game())}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          openMenu(game(), event.clientX, event.clientY);
+                        }}
+                      >
+                        <Cover game={game()} />
+                        <span class="game-name">{game().name}</span>
+                        <span class="game-meta">
+                          {[
+                            LAUNCHERS[game().launcher],
+                            game().busy ? busyText(game().busy!) : sizeOf(game(), counted()) ? formatSize(sizeOf(game(), counted())) : "",
+                            game().busy || idleText(game().played, now) ? "" : playedText(game().played, now),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                        <Show when={busyShare(game().busy)} keyed>
+                          {(share) => (
+                            <span class="game-meter" role="progressbar" aria-valuenow={Math.round(share * 100)} aria-label={busyText(game().busy!)}>
+                              <span style={{ transform: `scaleX(${share})` }} />
+                            </span>
+                          )}
+                        </Show>
+                        <Show when={idleText(game().played, now)}>{(idle) => <span class="game-idle">{idle()}</span>}</Show>
+                      </button>
+                    )}
+                  </Index>
+                </div>
               )}
-            </Index>
+            </For>
           </div>
         </Show>
       </section>
@@ -372,6 +408,11 @@ export function GamesPage(props: {
                       <span aria-hidden="true">{ICON_SHOTS}</span>Open screenshots
                     </button>
                   )}
+                </Show>
+                <Show when={game().captures}>
+                  <button class="games-action" onClick={() => props.onCaptures(game())}>
+                    <span aria-hidden="true">{ICON_CAPTURES}</span>Open Game Bar captures
+                  </button>
                 </Show>
                 <Show when={game().saves}>
                   <button class="games-action" onClick={() => props.onBackup(game())}>

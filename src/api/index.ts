@@ -519,6 +519,8 @@ export interface Game {
   /** Where its saves are, only when that is certain. */
   saves: string | null;
   shots: string | null;
+  /** The Xbox Game Bar's captures folder, when it holds pictures or clips of this game. */
+  captures: string | null;
   /** A download or an update under way. `total` is 0 when the launcher doesn't say. */
   busy: { installing: boolean; paused: boolean; done: number; total: number } | null;
   /** What the uninstall button says, when its launcher can remove it. */

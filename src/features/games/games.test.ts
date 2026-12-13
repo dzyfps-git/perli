@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Game } from "../../api";
 import { formatSize } from "../../ui/format.ts";
-import { busyText, columnsOf, hueOf, idleText, initials, meanColor, movedSelection, playedText, shownGames, summary } from "./games.ts";
+import { busyText, columnsOf, groupedGames, hueOf, idleText, initials, meanColor, movedSelection, movedVertically, playedText, shownGames, summary } from "./games.ts";
 
 const game = (name: string, more: Partial<Game> = {}): Game => ({
   id: `steam:${name}`,
@@ -16,6 +16,7 @@ const game = (name: string, more: Partial<Game> = {}): Game => ({
   logo: null,
   saves: null,
   shots: null,
+  captures: null,
   busy: null,
   remove: null,
   playable: true,
@@ -98,4 +99,41 @@ test("arrow keys move through the wall a row at a time", () => {
   assert.equal(movedSelection("ArrowLeft", 0, 8, 5), 0);
   assert.equal(movedSelection("End", 0, 8, 5), 7);
   assert.equal(movedSelection("a", 0, 8, 5), undefined);
+});
+
+test("groupedGames splits by launcher, drive or when played, keeping the order given", () => {
+  const now = new Date("2026-12-12T12:00");
+  const games = [
+    game("Lantern Deep", { played: at("2026-12-11T09:00") }),
+    game("Saltwind", { launcher: "epic", folder: "D:\\Epic\\Saltwind" }),
+    game("Old Mill", { launcher: "gog", played: at("2025-01-03T10:00"), folder: "\\\\nas\\games\\Old Mill" }),
+    game("Drift", { launcher: "xbox", folder: "E:\\XboxGames\\Drift", played: at("2026-11-01T10:00") }),
+  ];
+  const shape = (by: Parameters<typeof groupedGames>[1]) => groupedGames(games, by, now).map((group) => [group.label, group.games.map((one) => one.name)]);
+  assert.deepEqual(shape("none"), [["", ["Lantern Deep", "Saltwind", "Old Mill", "Drift"]]]);
+  assert.deepEqual(shape("launcher"), [["Steam", ["Lantern Deep"]], ["Epic", ["Saltwind"]], ["GOG", ["Old Mill"]], ["Xbox", ["Drift"]]]);
+  assert.deepEqual(shape("drive"), [["C:", ["Lantern Deep"]], ["D:", ["Saltwind"]], ["E:", ["Drift"]], ["Elsewhere", ["Old Mill"]]]);
+  assert.deepEqual(shape("played"), [
+    ["Played lately", ["Lantern Deep", "Drift"]],
+    ["Not played for 6 months", ["Old Mill"]],
+    ["Last played not known", ["Saltwind"]],
+  ]);
+  assert.deepEqual(groupedGames([], "launcher", now), []);
+});
+
+test("movedVertically goes to the nearest card in the row above or below, across groups", () => {
+  // Two groups: three cards in a row, then a heading, then two cards.
+  const boxes = [
+    { top: 0, left: 0 },
+    { top: 0, left: 100 },
+    { top: 0, left: 200 },
+    { top: 260, left: 0 },
+    { top: 260, left: 100 },
+  ];
+  assert.equal(movedVertically("ArrowDown", 2, boxes), 4, "the last of a long row lands on the last of a short one");
+  assert.equal(movedVertically("ArrowDown", 0, boxes), 3);
+  assert.equal(movedVertically("ArrowUp", 4, boxes), 1);
+  assert.equal(movedVertically("ArrowUp", 1, boxes), 1, "the top row stays");
+  assert.equal(movedVertically("ArrowDown", 3, boxes), 3, "and so does the bottom");
+  assert.equal(movedVertically("ArrowDown", 9, boxes), 9);
 });

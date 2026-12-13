@@ -43,7 +43,7 @@ export interface Aim {
   from?: string;
   node?: SpaceNode;
   /** What else a hover card needs, such as a brick's owner and year. */
-  about?: { owner?: string; year?: number; bytes?: number; tag?: number; path?: string };
+  about?: { owner?: string; year?: number; bytes?: number; tag?: number; path?: string; game?: string };
   /** A small picture shown inside a round node, as Twins does for photos. */
   image?: ImageBitmap;
 }
