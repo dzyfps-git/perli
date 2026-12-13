@@ -2,8 +2,16 @@
 
 import type { Game, GameLauncher } from "../../api";
 
-export const LAUNCHERS: Record<GameLauncher, string> = { steam: "Steam", epic: "Epic", gog: "GOG", xbox: "Xbox" };
-export const LAUNCHER_ORDER: GameLauncher[] = ["steam", "epic", "gog", "xbox"];
+export const LAUNCHERS: Record<GameLauncher, string> = {
+  steam: "Steam",
+  epic: "Epic",
+  gog: "GOG",
+  xbox: "Xbox",
+  ea: "EA",
+  ubisoft: "Ubisoft",
+  battlenet: "Battle.net",
+};
+export const LAUNCHER_ORDER: GameLauncher[] = ["steam", "epic", "gog", "xbox", "ea", "ubisoft", "battlenet"];
 
 export type GameSort = "played" | "size" | "name";
 export type GameGroup = "none" | "launcher" | "drive" | "played";
