@@ -163,7 +163,7 @@ function Place(props: {
           style={{ color: props.color, "--ring": props.ring }}
         >
           <Show when={props.picture} keyed fallback={props.icon}>
-            {(picture) => <canvas class="place-picture" ref={(canvas) => draw(canvas, picture)} />}
+            {(picture) => <canvas class="place-picture" aria-hidden="true" ref={(canvas) => draw(canvas, picture)} />}
           </Show>
         </span>
         <span class="place-label">{props.label}</span>

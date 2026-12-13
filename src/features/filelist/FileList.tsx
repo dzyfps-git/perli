@@ -26,7 +26,7 @@ import { ColumnHeader, SortStrip } from "./ColumnHeader";
 import { formatSize } from "../../ui/format";
 import { tagColor, tagNames, tags } from "../tags/tags";
 import type { ListHandle, RowAt } from "../navigation/folderView";
-import { isBin, isArchiveName, join, parentOf, relativeTo, samePath } from "../navigation/path";
+import { baseName, isBin, isArchiveName, join, parentOf, relativeTo, samePath } from "../navigation/path";
 import { dayOf } from "../reach/lists";
 import { allLooks, lookOf } from "../sidebar/saved";
 import { coverPosition } from "../sidebar/placeLists";
@@ -1985,6 +1985,7 @@ export function FileList(props: {
         data-wall={(props.wall && props.layout === "grid") || props.layout === "gallery" ? "" : undefined}
         style={{ "--row-height": `${rowHeight()}px`, "--group-head": `${HEADER_HEIGHT}px` }}
         role="grid"
+        aria-label={baseName(props.folder.replace(/\\+$/, "")) || props.folder}
         aria-multiselectable="true"
         aria-rowcount={props.count}
         tabindex="0"

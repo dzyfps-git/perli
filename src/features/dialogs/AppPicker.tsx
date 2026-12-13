@@ -28,8 +28,8 @@ function AppIcon(props: { icon: string | null }) {
     (file) => fetchPictureFile(file, ICON_EDGE * Math.ceil(devicePixelRatio)).catch(() => null),
   );
   return (
-    <Show when={picture()} keyed fallback={<span class="app-icon app-glyph">{ICON_APP}</span>}>
-      {(thumb) => <canvas ref={(canvas) => draw(canvas, thumb)} class="app-icon" />}
+    <Show when={picture()} keyed fallback={<span class="app-icon app-glyph" aria-hidden="true">{ICON_APP}</span>}>
+      {(thumb) => <canvas ref={(canvas) => draw(canvas, thumb)} class="app-icon" aria-hidden="true" />}
     </Show>
   );
 }

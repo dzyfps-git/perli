@@ -105,7 +105,7 @@ export function HoverCard(props: {
           <pre class="hover-card-text">{text()}</pre>
         </Show>
         <Show when={thumb()}>
-          <canvas ref={drawThumb} class="hover-card-picture" />
+          <canvas ref={drawThumb} class="hover-card-picture" aria-hidden="true" />
         </Show>
         <Show when={inside()}>
           {(found) => (

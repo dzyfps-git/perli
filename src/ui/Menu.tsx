@@ -202,7 +202,7 @@ export function Menu(props: {
             >
               <span class="menu-icon" aria-hidden="true">
                 <Show when={item.picture} fallback={item.icon ?? iconFor(item.label)}>
-                  {(picture) => <canvas ref={(canvas) => drawPicture(canvas, picture())} />}
+                  {(picture) => <canvas aria-hidden="true" ref={(canvas) => drawPicture(canvas, picture())} />}
                 </Show>
               </span>
               <span class="menu-label">{item.label}</span>

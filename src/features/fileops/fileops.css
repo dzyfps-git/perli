@@ -873,7 +873,6 @@
 .new-tile:focus-visible {
   background: var(--surface-hover);
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-  outline: none;
   translate: 0 -1px;
 }
 

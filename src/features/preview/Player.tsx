@@ -650,8 +650,10 @@ export function Player(live: PlayerProps) {
         <ol ref={lyricBox} class="player-lyrics" aria-label="Lyrics">
           <For each={lyrics()}>
             {(words, at) => (
-              <li aria-current={at() === line() ? "true" : undefined} onClick={() => seek(words.at)}>
-                {words.text || "♪"}
+              <li aria-current={at() === line() ? "true" : undefined}>
+                <button class="player-lyric" onClick={() => seek(words.at)}>
+                  {words.text || "♪"}
+                </button>
               </li>
             )}
           </For>

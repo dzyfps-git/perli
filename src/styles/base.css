@@ -2,6 +2,13 @@
   box-sizing: border-box;
 }
 
+/* Every focus shows, as a solid 2px accent line. A part that draws its own focus says so in its
+   own rules, which win over this one. */
+:where(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 html,
 body,
 #root {

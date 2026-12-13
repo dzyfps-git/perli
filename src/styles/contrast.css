@@ -1,0 +1,66 @@
+/*
+ * Windows contrast themes. Windows paints every colour with its own few, so a state shown only by
+ * a tint, a gradient or a shadow would vanish: here each one is given a system colour, or a line,
+ * instead. Colours that are the point, such as tag and accent swatches, keep their own.
+ */
+@media (forced-colors: active) {
+  :where([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]):not(.switch-row) {
+    background-color: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  :where([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]):not(.switch-row) * {
+    color: HighlightText !important;
+  }
+
+  [aria-current]:not([aria-current="false"]) {
+    text-decoration: underline 2px;
+    text-underline-offset: 3px;
+  }
+
+  .switch {
+    border: 1px solid CanvasText;
+  }
+
+  .switch::after {
+    background: CanvasText !important;
+  }
+
+  .switch-row[aria-checked="true"] .switch {
+    background: Highlight !important;
+  }
+
+  .switch-row[aria-checked="true"] .switch::after {
+    background: HighlightText !important;
+  }
+
+  input[type="checkbox"] {
+    border: 1px solid CanvasText !important;
+  }
+
+  input[type="checkbox"]:checked {
+    background: Highlight !important;
+  }
+
+  input[type="checkbox"]::before {
+    background: HighlightText !important;
+  }
+
+  /* Things that float lose their shadow, so they get a line. */
+  :is(.menu, dialog, .jobs > *, .hover-card, [popover]) {
+    border: 1px solid CanvasText;
+  }
+
+  :focus-visible {
+    outline-color: Highlight !important;
+  }
+
+  :is(.tag-dot, .tag-swatch, .place-tag-dot, .color-swatch, .settings-swatch, .picker-swatch, .picture-swatch, .branch-chip-dot) {
+    forced-color-adjust: none;
+  }
+
+  /* Drawn views keep their own colours, which are what they show. */
+  canvas {
+    forced-color-adjust: none;
+  }
+}
