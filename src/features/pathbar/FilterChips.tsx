@@ -120,7 +120,7 @@ export function FilterChips(props: { view: FolderView; onMore: () => void; onRec
       <Show when={searchesText()}>
         <Chip
           label="Inside files"
-          hint="Also look inside text files of up to 2 MB"
+          hint="Also look inside text files of up to 2 MB, and at the words in pictures, read on this PC"
           pressed={props.view.inside()}
           onClick={() => props.view.setInside(!props.view.inside())}
         />

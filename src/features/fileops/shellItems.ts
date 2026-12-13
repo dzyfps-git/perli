@@ -9,6 +9,7 @@ import {
   commonTags,
   fileUsers,
   itemFacts,
+  pictureWords,
   openTerminal,
   terminals,
   openWith,
@@ -81,9 +82,9 @@ export function createShellItems(
         { label: "Copy to share", action: () => edit({ kind: "share" }) },
         ...(count === 1
           ? [
+              { label: "Copy words in it", divider: true, action: () => withRows(view, copyWords) },
               {
                 label: "Set as wallpaper",
-                divider: true,
                 action: () =>
                   withRows(view, async (selection) => {
                     const [path] = (await itemFacts({ kind: "rows", selection })).paths;
@@ -94,6 +95,16 @@ export function createShellItems(
           : []),
       ],
     };
+  }
+
+  /** Reads the words in a picture with Windows' own OCR, on this PC, and copies them. */
+  async function copyWords(selection: Selection) {
+    const [path] = (await itemFacts({ kind: "rows", selection })).paths;
+    const words = await pictureWords(path);
+    if (!words.trim()) return jobs.notify("No words found", "Windows found no text in this picture.", true);
+    await navigator.clipboard.writeText(words);
+    const count = words.split(/\s+/).filter(Boolean).length;
+    jobs.notify("Words copied", `${count.toLocaleString()} ${count === 1 ? "word" : "words"}, read on this PC.`, true);
   }
 
   /** Each selected font for this user, one after another. Ones already in are skipped. */
