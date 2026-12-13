@@ -1,8 +1,9 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
-import { arrange, columnFacts, numberColumns, type Cell, type TableOrder } from "./table";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { arrange, columnFacts, drawnFor, numberColumns, ROWS_AT_ONCE, type Cell, type TableOrder } from "./table";
 
 /** Typing in a filter waits this long before a source that filters itself is asked again. */
 const FILTER_WAIT_MS = 250;
+
 
 export interface GridProps {
   head: string[];
@@ -21,6 +22,8 @@ export interface GridProps {
   body?: (element: HTMLElement) => void;
   /** The rows as they show now, sorted and filtered, for copying. */
   shown?: (rows: () => Cell[][]) => void;
+  /** Gives a way to draw every row up to the one numbered so, for going to a cell. */
+  reach?: (draw: (number: number) => void) => void;
 }
 
 /**
@@ -36,6 +39,34 @@ export function DataGrid(props: GridProps) {
   );
   const numbers = createMemo(() => numberColumns(props.rows, props.head.length));
   props.shown?.(() => shownRows().map((item) => item.row));
+  // Long tables draw their rows as they scroll into reach, so a big sheet opens at once.
+  const [drawn, setDrawn] = createSignal(ROWS_AT_ONCE);
+  const drawnRows = createMemo(() => shownRows().slice(0, drawn()));
+  createEffect(on([order, filters, () => props.rows], () => setDrawn(ROWS_AT_ONCE), { defer: true }));
+  props.reach?.((number) => {
+    const index = shownRows().findIndex((item) => item.number === number);
+    if (index >= 0) setDrawn(drawnFor(index, drawn()));
+  });
+  let end!: HTMLDivElement;
+  onMount(() => {
+    // Watching again makes the observer say at once whether the end is still near, so a tall
+    // window fills up step by step.
+    const near: IntersectionObserver = new IntersectionObserver(
+      (seen) => {
+        if (!seen.some((one) => one.isIntersecting) || drawn() >= shownRows().length) return;
+        setDrawn(drawn() + ROWS_AT_ONCE);
+      },
+      { rootMargin: "800px" },
+    );
+    near.observe(end);
+    createEffect(
+      on(drawn, () => {
+        near.unobserve(end);
+        near.observe(end);
+      }, { defer: true }),
+    );
+    onCleanup(() => near.disconnect());
+  });
 
   createEffect(
     on(
@@ -107,7 +138,7 @@ export function DataGrid(props: GridProps) {
           </Show>
         </thead>
         <tbody ref={props.body}>
-          <For each={shownRows()}>
+          <For each={drawnRows()}>
             {(item) => (
               <tr>
                 <td class="table-number">{item.number}</td>
@@ -123,6 +154,7 @@ export function DataGrid(props: GridProps) {
           </For>
         </tbody>
       </table>
+      <div ref={end} class="table-end" aria-hidden="true" />
     </div>
   );
 }

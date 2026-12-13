@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::sheet::{number_cell, shape_of, Cell, Grid, Shape};
 use super::slides::{Line, Slide};
-use super::{Doc, Family, Reading};
+use super::{rc4, Doc, Family, Reading, WRONG_PASSWORD};
 use crate::preview::escape;
 
 /// The most of one stream that is read.
@@ -49,17 +49,93 @@ pub(super) fn marks(path: &Path) -> (bool, bool) {
     (macros, locked)
 }
 
-pub(super) fn read(path: &Path, family: Family) -> Result<Reading, String> {
+/// What an old lock that Perli can't open says.
+const OLD_LOCK: &str = "It is under a password of the old Office kind, which only Office opens";
+
+/// Reads an old document, undoing its RC4 password first when it has one and `password` opens it.
+pub(super) fn read(path: &Path, family: Family, password: Option<&str>) -> Result<Reading, String> {
     let mut file = cfb::open(path).map_err(|_| "It isn't a document Perli can read".to_string())?;
     let (_, locked) = marks(path);
-    if locked {
-        return Err("It is under a password of the old Office kind, which only Office opens".into());
-    }
     match family {
-        Family::Word => word(&mut file),
-        Family::Sheet => sheet(&mut file),
+        Family::Word => {
+            let damaged = || "It looks damaged, so its words can't be read".to_string();
+            let mut fib = stream(&mut file, "/WordDocument").ok_or_else(damaged)?;
+            let flags = u16_at(&fib, 0x0A).ok_or_else(damaged)?;
+            let mut table = stream(&mut file, if flags & 0x0200 != 0 { "/1Table" } else { "/0Table" }).ok_or_else(damaged)?;
+            if locked {
+                unlock_word(&mut fib, &mut table, password)?;
+            }
+            word(&fib, &table)
+        }
+        Family::Sheet => {
+            let Some(mut book) = stream(&mut file, "/Workbook") else {
+                return Err("It is an Excel 95 file or older, which only Excel opens".into());
+            };
+            if locked {
+                unlock_book(&mut book, password)?;
+            }
+            sheet(&book)
+        }
+        Family::Slides if locked => Err(OLD_LOCK.into()),
         Family::Slides => slides(&mut file),
     }
+}
+
+/// The key a password makes for an RC4 header, or why there is none.
+fn key_for(header: &[u8], password: Option<&str>) -> Result<(rc4::Key, usize), String> {
+    let lock = rc4::lock_of(header).ok_or(OLD_LOCK)?;
+    let password = password.ok_or(WRONG_PASSWORD)?;
+    let key = rc4::unlock(&lock, password).ok_or(WRONG_PASSWORD)?;
+    Ok((key, lock.length))
+}
+
+/// Word keeps its RC4 header at the start of its table stream; the first 68 bytes of the main
+/// stream, and the header itself, stay plain, though the cipher counts them.
+fn unlock_word(fib: &mut [u8], table: &mut [u8], password: Option<&str>) -> Result<(), String> {
+    let flags = u16_at(fib, 0x0A).unwrap_or_default();
+    if flags & 0x8000 != 0 {
+        return Err(OLD_LOCK.into());
+    }
+    let header_length = u32_at(fib, 0x0E).unwrap_or_default() as usize;
+    let header = table.get(..header_length).ok_or(OLD_LOCK)?.to_vec();
+    let (key, _) = key_for(&header, password)?;
+    let plain = fib.get(..68).ok_or(OLD_LOCK)?.to_vec();
+    key.decrypt(fib, 0, 512);
+    fib[..68].copy_from_slice(&plain);
+    key.decrypt(table, 0, 512);
+    table[..header_length].copy_from_slice(&header);
+    Ok(())
+}
+
+/// Records Excel leaves plain under an RC4 password.
+const PLAIN_RECORDS: [u16; 7] = [BOF, FILEPASS, 0x0194, 0x0195, 0x00E1, 0x0196, 0x0138];
+
+/// Excel keeps its RC4 header in FILEPASS; each record's body after it is under the cipher,
+/// counted by where it sits in the stream, in blocks of 1024 bytes.
+fn unlock_book(book: &mut [u8], password: Option<&str>) -> Result<(), String> {
+    let mut at = 0;
+    let mut key: Option<rc4::Key> = None;
+    while let (Some(kind), Some(length)) = (u16_at(book, at), u16_at(book, at + 2)) {
+        let (body_at, length) = (at + 4, usize::from(length));
+        let Some(body) = book.get_mut(body_at..body_at + length) else { break };
+        if let Some(key) = &key {
+            if !PLAIN_RECORDS.contains(&kind) {
+                // A sheet's place in the stream stays plain.
+                let skip = if kind == BOUNDSHEET { 4.min(length) } else { 0 };
+                key.decrypt(&mut body[skip..], body_at + skip, 1024);
+            }
+        } else if kind == FILEPASS {
+            if u16_at(body, 0) != Some(1) {
+                return Err(OLD_LOCK.into());
+            }
+            key = Some(key_for(&body[2..], password)?.0);
+        }
+        at = body_at + length;
+    }
+    if key.is_none() {
+        return Err(OLD_LOCK.into());
+    }
+    Ok(())
 }
 
 /// Characters 0x80 to 0x9F of Windows-1252, which a Word piece of one-byte text uses.
@@ -69,22 +145,19 @@ const CP1252: [char; 32] = [
 ];
 
 /// A Word document's main text, read piece by piece through its piece table.
-fn word(file: &mut Compound) -> Result<Reading, String> {
+fn word(fib: &[u8], table: &[u8]) -> Result<Reading, String> {
     let damaged = || "It looks damaged, so its words can't be read".to_string();
-    let fib = stream(file, "/WordDocument").ok_or_else(damaged)?;
-    if u16_at(&fib, 0) != Some(0xA5EC) {
+    if u16_at(fib, 0) != Some(0xA5EC) {
         return Err(damaged());
     }
-    let flags = u16_at(&fib, 0x0A).ok_or_else(damaged)?;
-    let table = stream(file, if flags & 0x0200 != 0 { "/1Table" } else { "/0Table" }).ok_or_else(damaged)?;
     // FibBase, then FibRgW, FibRgLw and FibRgFcLcb, each led by its length.
-    let words = usize::from(u16_at(&fib, 32).ok_or_else(damaged)?);
+    let words = usize::from(u16_at(fib, 32).ok_or_else(damaged)?);
     let longs_at = 34 + words * 2;
-    let longs = usize::from(u16_at(&fib, longs_at).ok_or_else(damaged)?);
-    let main_length = u32_at(&fib, longs_at + 2 + 3 * 4).ok_or_else(damaged)? as usize;
+    let longs = usize::from(u16_at(fib, longs_at).ok_or_else(damaged)?);
+    let main_length = u32_at(fib, longs_at + 2 + 3 * 4).ok_or_else(damaged)? as usize;
     let pairs_at = longs_at + 2 + longs * 4 + 2;
-    let clx_at = u32_at(&fib, pairs_at + 33 * 8).ok_or_else(damaged)? as usize;
-    let clx_length = u32_at(&fib, pairs_at + 33 * 8 + 4).ok_or_else(damaged)? as usize;
+    let clx_at = u32_at(fib, pairs_at + 33 * 8).ok_or_else(damaged)? as usize;
+    let clx_length = u32_at(fib, pairs_at + 33 * 8 + 4).ok_or_else(damaged)? as usize;
     let clx = table.get(clx_at..clx_at + clx_length).ok_or_else(damaged)?;
     // Skip the property runs before the piece table.
     let mut at = 0;
@@ -286,17 +359,14 @@ fn rk_number(rk: u32) -> f64 {
     if rk & 1 != 0 { number / 100.0 } else { number }
 }
 
-fn sheet(file: &mut Compound) -> Result<Reading, String> {
-    let Some(book) = stream(file, "/Workbook") else {
-        return Err("It is an Excel 95 file or older, which only Excel opens".into());
-    };
+fn sheet(book: &[u8]) -> Result<Reading, String> {
     let mut sheets_listed: Vec<(String, bool, usize)> = Vec::new();
     let mut formats: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     let mut styles: Vec<u32> = Vec::new();
     let mut from_1904 = false;
     let mut sst: Vec<&[u8]> = Vec::new();
     let mut in_sst = false;
-    for (kind, body) in records(&book) {
+    for (kind, body) in records(book) {
         if in_sst && kind != CONTINUE {
             in_sst = false;
         }
@@ -334,7 +404,7 @@ fn sheet(file: &mut Compound) -> Result<Reading, String> {
     for (name, hidden, position) in sheets_listed {
         let mut grid = Grid::default();
         let mut waiting: Option<(usize, usize)> = None;
-        for (kind, body) in records_from(&book, position).skip(1) {
+        for (kind, body) in records_from(book, position).skip(1) {
             let row = u16_at(body, 0).map_or(0, usize::from);
             let column = u16_at(body, 2).map_or(0, usize::from);
             let style = u16_at(body, 4).unwrap_or(0);
@@ -589,7 +659,7 @@ mod tests {
         document.extend(record(0, USER_EDIT, &[0u32.to_le_bytes(), 0u32.to_le_bytes(), (older_edit as u32).to_le_bytes(), (directory as u32).to_le_bytes()].concat()));
         let current = [&[0u8; 16][..], &(edit as u32).to_le_bytes()].concat();
         let path = compound(&[("/PowerPoint Document", document), ("/Current User", current)]);
-        let Doc::Slides { slides } = read(&path, Family::Slides).unwrap().doc else { panic!("not slides") };
+        let Doc::Slides { slides } = read(&path, Family::Slides, None).unwrap().doc else { panic!("not slides") };
         assert_eq!(slides.len(), 1);
         assert_eq!(slides[0].title, "Garden plan");
         let lines: Vec<_> = slides[0].lines.iter().map(|line| line.text.as_str()).collect();
@@ -597,7 +667,9 @@ mod tests {
     }
 
     fn compound(streams: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("perli-legacy-{}-{}", std::process::id(), streams[0].0.trim_start_matches('/')));
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("perli-legacy-{}-{made}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("old.bin");
@@ -614,9 +686,13 @@ mod tests {
         [&kind.to_le_bytes()[..], &(body.len() as u16).to_le_bytes(), body].concat()
     }
 
-    #[test]
-    fn reads_an_old_workbook() {
+    /// A small workbook: one sheet, "Plan", with text, a number and a date. With `password`, it
+    /// is locked as Office 97 locks one.
+    fn old_workbook(password: Option<&str>) -> Vec<u8> {
         let mut globals = record(BOF, &[0; 16]);
+        if let Some(password) = password {
+            globals.extend(record(FILEPASS, &[&[1u8, 0][..], &rc4::plain_header(password)].concat()));
+        }
         let sst = [&[1u8, 0, 0, 0, 1, 0, 0, 0][..], &[3, 0, 0], b"Tea"].concat();
         globals.extend(record(SST, &sst));
         globals.extend(record(XF, &[0, 0, 0, 0]));
@@ -634,11 +710,35 @@ mod tests {
         book.extend(record(NUMBER, &[[0u8, 0, 1, 0, 0, 0].as_slice(), &2.5f64.to_le_bytes()].concat()));
         book.extend(record(RK, &[[1u8, 0, 0, 0, 1, 0].as_slice(), &(((45_292u32) << 2) | 2).to_le_bytes()].concat()));
         book.extend(record(EOF, &[]));
-        let path = compound(&[("/Workbook", book)]);
-        let Doc::Sheet { sheets } = read(&path, Family::Sheet).unwrap().doc else { panic!("not a workbook") };
+        if password.is_some() {
+            // The cipher undoes itself, so unlocking plain bytes locks them.
+            unlock_book(&mut book, password).unwrap();
+        }
+        book
+    }
+
+    fn assert_plan(reading: Reading) {
+        let Doc::Sheet { sheets } = reading.doc else { panic!("not a workbook") };
         assert_eq!(sheets[0].name, "Plan");
         assert_eq!(sheets[0].rows[0], [Cell::Text("Tea".into()), Cell::Number(2.5)]);
         assert_eq!(sheets[0].rows[1][0], Cell::Text("2024-01-01".into()));
+    }
+
+    #[test]
+    fn reads_an_old_workbook() {
+        let path = compound(&[("/Workbook", old_workbook(None))]);
+        assert_plan(read(&path, Family::Sheet, None).unwrap());
+    }
+
+    #[test]
+    fn opens_an_old_workbook_under_its_password() {
+        let book = old_workbook(Some("kiwi"));
+        assert!(!book.windows(3).any(|three| three == b"Tea"), "the words are locked");
+        let path = compound(&[("/Workbook", book)]);
+        assert_eq!(marks(&path), (false, true));
+        assert_eq!(read(&path, Family::Sheet, None).err().as_deref(), Some(WRONG_PASSWORD));
+        assert_eq!(read(&path, Family::Sheet, Some("pear")).err().as_deref(), Some(WRONG_PASSWORD));
+        assert_plan(read(&path, Family::Sheet, Some("kiwi")).unwrap());
     }
 
     #[test]
@@ -653,7 +753,7 @@ mod tests {
         let list = [&0x000Fu16.to_le_bytes()[..], &SLIDE_LIST.to_le_bytes(), &(inside.len() as u32).to_le_bytes(), &inside].concat();
         let document = [&0x000Fu16.to_le_bytes()[..], &0x03E8u16.to_le_bytes(), &(list.len() as u32).to_le_bytes(), &list].concat();
         let path = compound(&[("/PowerPoint Document", document)]);
-        let Doc::Slides { slides } = read(&path, Family::Slides).unwrap().doc else { panic!("not slides") };
+        let Doc::Slides { slides } = read(&path, Family::Slides, None).unwrap().doc else { panic!("not slides") };
         assert_eq!(slides.len(), 1);
         assert_eq!(slides[0].title, "Title here");
         let lines: Vec<_> = slides[0].lines.iter().map(|line| line.text.as_str()).collect();

@@ -172,6 +172,7 @@ function SheetView(props: { sheets: OfficeSheet[]; keys: Keys }) {
   const [missing, setMissing] = createSignal(false);
   let body: HTMLElement | undefined;
   let shown: () => OfficeCell[][] = () => [];
+  let reach: ((number: number) => void) | undefined;
   const sheet = () => props.sheets[at()];
   const width = createMemo(() => sheet()?.rows.reduce((most, row) => Math.max(most, row.length), 0) ?? 0);
   const head = createMemo(() => Array.from({ length: width() }, (_, column) => columnName(column)));
@@ -184,6 +185,8 @@ function SheetView(props: { sheets: OfficeSheet[]; keys: Keys }) {
   /** Scrolls to a cell such as B12 and lights it for a moment. */
   function goTo(text: string) {
     const cell = cellOf(text);
+    // A long sheet draws its rows as they scroll near: the row asked for is drawn first.
+    if (cell) reach?.(cell.row + 1);
     // Rows keep their workbook number in the first cell, however they are sorted or filtered.
     const row = cell && [...(body?.querySelectorAll("tr") ?? [])].find((tr) => tr.firstElementChild?.textContent === String(cell.row + 1));
     const found = cell && row?.querySelectorAll("td")[cell.column + 1];
@@ -246,6 +249,7 @@ function SheetView(props: { sheets: OfficeSheet[]; keys: Keys }) {
               filtering={filtering()}
               body={(element) => (body = element)}
               shown={(rows) => (shown = rows)}
+              reach={(draw) => (reach = draw)}
             />
           </div>
         )}

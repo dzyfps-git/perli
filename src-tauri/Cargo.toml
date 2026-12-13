@@ -30,6 +30,8 @@ aes = "0.9"
 hmac = "0.13"
 pbkdf2 = "0.13"
 sha1 = "0.11"
+# Already in the tree; MD5 keys the first kind of Office 97 to 2003 password.
+md5 = "0.8"
 # Already in the tree through the SSH crates. A LibreOffice document under a password is locked
 # with one of them.
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }

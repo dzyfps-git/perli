@@ -165,3 +165,9 @@ export function parquetType(column: ParquetColumn, nested: boolean): string {
   if (column.type === "FIXED_LEN_BYTE_ARRAY") return "FIXED";
   return column.type ?? "";
 }
+
+/** Rows a table draws at first, and adds each time the end of them scrolls near. */
+export const ROWS_AT_ONCE = 500;
+
+/** How many rows to draw so the one at `index` is among them, in whole steps of `ROWS_AT_ONCE`. */
+export const drawnFor = (index: number, drawn: number) => Math.max(drawn, (Math.floor(index / ROWS_AT_ONCE) + 1) * ROWS_AT_ONCE);
