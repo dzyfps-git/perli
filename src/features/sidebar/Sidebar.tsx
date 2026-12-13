@@ -12,6 +12,7 @@ import {
   recentFiles,
   unlockDrive,
   type DriveSpace,
+  type GameLauncher,
   type Places,
   type Recent,
   type Tag,
@@ -44,6 +45,8 @@ import {
 } from "./saved";
 import "./sidebar.css";
 import { tideOf } from "../../ui/tide";
+import { games, readGames } from "../games/gamesState";
+import { LAUNCHER_ORDER, LAUNCHERS } from "../games/games";
 
 const ICON_DRIVE = "";
 const ICON_BIN = "";
@@ -73,6 +76,7 @@ const ICON_SYNC = "\uE895";
 const ICON_LIBRARY = "";
 const ICON_LINUX ="\uE756";
 const ICON_RUNNING = "\uE768";
+const ICON_GAMES = "\uE7FC";
 
 const FULL_SHARE = 0.9;
 /** How long a drive's bar takes to make its wave. */
@@ -256,6 +260,10 @@ export function Sidebar(props: {
   /** How a pair's sync is going while it runs. */
   syncing?: (pair: SyncPair) => "flow" | "clash" | undefined;
   onNewSync: () => void;
+  /** Opens the Games place, at one launcher's games or every one. */
+  onGames: (launcher?: GameLauncher) => void;
+  /** What the Games place shows, while it is on screen. */
+  gamesShown: () => GameLauncher | "all" | undefined;
   report: (failure: unknown) => void;
 }) {
   const [places, setPlaces] = createSignal<Places>();
@@ -375,6 +383,7 @@ export function Sidebar(props: {
   // after plugging it in is when it shows. A server that woke up gets its dot back then too.
   const onFocus = () => {
     readPlaces();
+    void readGames();
     readRecent();
     readBin();
   };
@@ -393,6 +402,7 @@ export function Sidebar(props: {
 
   onMount(() => {
     readPlaces();
+    void readGames();
     void readCloudPlaces();
     void readSyncPairs();
     readRecent();
@@ -747,6 +757,45 @@ export function Sidebar(props: {
               />
             )}
           </For>
+        </Section>
+      </Show>
+      <Show when={games().length}>
+        <Section id="games" label="Games">
+          <li>
+            <button
+              class="place"
+              aria-current={props.gamesShown() === "all" ? "page" : undefined}
+              aria-label={`All games, ${games().length}`}
+              onClick={() => props.onGames()}
+            >
+              <span class="place-icon" aria-hidden="true">
+                {ICON_GAMES}
+              </span>
+              <span class="place-label">All games</span>
+              <span class="place-count" aria-hidden="true">{games().length}</span>
+            </button>
+          </li>
+          {/* One row per launcher, once there are games from more than one. */}
+          <Show when={LAUNCHER_ORDER.filter((launcher) => games().some((game) => game.launcher === launcher)).length > 1}>
+            <For each={LAUNCHER_ORDER.filter((launcher) => games().some((game) => game.launcher === launcher))}>
+              {(launcher) => (
+                <li>
+                  <button
+                    class="place"
+                    aria-current={props.gamesShown() === launcher ? "page" : undefined}
+                    aria-label={`${LAUNCHERS[launcher]}, ${games().filter((game) => game.launcher === launcher).length} games`}
+                    onClick={() => props.onGames(launcher)}
+                  >
+                    <span class="place-icon" aria-hidden="true" />
+                    <span class="place-label">{LAUNCHERS[launcher]}</span>
+                    <span class="place-count" aria-hidden="true">
+                      {games().filter((game) => game.launcher === launcher).length}
+                    </span>
+                  </button>
+                </li>
+              )}
+            </For>
+          </Show>
         </Section>
       </Show>
       <Section id="drives" label="Drives">

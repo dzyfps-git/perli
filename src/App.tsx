@@ -50,6 +50,8 @@ import {
   saveSession,
   selectionPaths,
   startJob,
+  gameBackupFolder,
+  playGame,
   startState,
   sendToFileDialog,
   stopSizes,
@@ -72,6 +74,8 @@ import {
   shareLink,
   type CloudPlace,
   type SyncPair,
+  type Game,
+  type GameLauncher,
 } from "./api";
 import { AddPlace, Versions } from "./features/cloud/CloudDialogs";
 import {
@@ -214,6 +218,8 @@ import type { HandBack } from "./features/mini/handover";
 import { BACKDROPS, SCALES, setBackdrop, setUiScale } from "./features/settings/appearance";
 import { Settings } from "./features/settings/Settings";
 import { HomePage } from "./features/home/HomePage";
+import { GamesPage } from "./features/games/GamesPage";
+import { games as allGames, gamesLauncher, setGamesLauncher } from "./features/games/gamesState";
 import { putOffUpdate, setUpdateSheet, startUpdates, updateSheet, updateState } from "./features/settings/updates";
 import { UpdateSheet } from "./features/settings/UpdateSheet";
 import { BookmarksBar } from "./features/sidebar/BookmarksBar";
@@ -1776,6 +1782,21 @@ export function App() {
     tab.setHome(!shown);
   }
 
+  /** The Games place over the tab on show, at one launcher's games or every one. */
+  function showGames(launcher?: GameLauncher) {
+    setSettingsShown(false);
+    setGamesLauncher(launcher);
+    tabs.active().setGames(true);
+  }
+
+  /** Copies a game's saves into a folder of their own in the one picked, as a job with undo. */
+  async function backUpSaves(game: Game) {
+    const picked = await pick({ mode: "folder", title: `Back up the saves of ${game.name} to`, purpose: "folders" });
+    if (!picked) return;
+    const [folder, paths] = await gameBackupFolder(game.id, picked.path);
+    await startJob({ kind: "copyPaths", paths, folder }, tabs.activeView().id);
+  }
+
   /** How a pair's sync is going, while one runs: flowing, or stopped on a clash. */
   function syncingOf(pair: SyncPair) {
     // By the pair's id: a copy between the same two folders, or another pair on them, is not this sync.
@@ -1998,6 +2019,14 @@ export function App() {
       { says: "select", words: "free", run: (word) => quietly(selectMatching(view, word)) },
       { says: "search", words: "free", run: (word) => view.search(word) },
       { says: "open in", words: Object.values(TERMINAL_NAMES), run: (word) => terminalHere(view, terminal(word)) },
+      {
+        says: "play",
+        words: allGames().filter((game) => game.playable).map((game) => game.name),
+        run: (word) => {
+          const game = allGames().find((one) => one.name === word);
+          if (game) playGame(game.id).catch(jobs.report);
+        },
+      },
     ];
     return wordsFor(text, verbs).map(({ verb, word }) => {
       const says = `${verbs[verb].says[0].toUpperCase()}${verbs[verb].says.slice(1)}`;
@@ -2111,7 +2140,7 @@ export function App() {
 
   /** Twins looks across the folders picked in the list when there are two or more, else in the folder itself. */
   async function openTwins(view: FolderView, folder = view.folder()?.path) {
-    const chosen = tabs.active().home() ? [] : await pickedFolders(view, Infinity);
+    const chosen = tabs.active().page() ? [] : await pickedFolders(view, Infinity);
     const where = chosen.length > 1 ? chosen : folder ? [folder] : [];
     if (where.length > 0) setTwinsOn(where);
   }
@@ -2188,7 +2217,8 @@ export function App() {
         .then((title) => jobs.notify(`Sent to "${title || "file dialog"}"`, `It now shows ${baseName(folder) || folder}.`))
         .catch(jobs.report);
     },
-    back: () => (tabs.active().home() ? tabs.active().setHome(false) : here().back()),
+    back: () => (tabs.active().page() ? tabs.active().setHome(false) : here().back()),
+    games: () => showGames(),
     homePage: showHomePage,
     forward: () => here().forward(),
     up: () => here().up(),
@@ -2850,6 +2880,8 @@ export function App() {
           onSyncMenu={showSyncMenu}
           syncing={syncingOf}
           onNewSync={() => newSync(tabs.activeView().folder()?.path ?? "")}
+          onGames={showGames}
+          gamesShown={() => (tabs.active().games() && !settingsShown() ? (gamesLauncher() ?? "all") : undefined)}
           report={jobs.report}
         />
         <MiniPlayer onOpen={() => void backToPlayer().catch(jobs.report)} />
@@ -2895,7 +2927,7 @@ export function App() {
         />
         <For each={tabs.tabs()}>
           {(tab) => (
-            <div class="panes" hidden={tab !== tabs.active() || settingsShown() || tab.home()}>
+            <div class="panes" hidden={tab !== tabs.active() || settingsShown() || !!tab.page()}>
               <div
                 class="pane-pair"
                 classList={{ "panes-swapped": tab.swapped(), "pane-pair-stacked": tab.stacked() }}
@@ -2935,6 +2967,13 @@ export function App() {
             onEject={jobs.eject}
             onSearch={(text) => leaveHome((view) => view.search(text))}
             onOpenSpace={() => setMapping("")}
+          />
+        </Show>
+        <Show when={tabs.active().games() && !settingsShown()}>
+          <GamesPage
+            onOpen={(path) => void leaveHome((view) => view.open(path))}
+            onBackup={(game) => void backUpSaves(game).catch(jobs.report)}
+            report={jobs.report}
           />
         </Show>
         <Settings
