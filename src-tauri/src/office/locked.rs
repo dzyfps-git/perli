@@ -87,14 +87,14 @@ fn sized(mut bytes: Vec<u8>, length: usize) -> Vec<u8> {
     bytes
 }
 
-enum Cipher {
+pub(super) enum Cipher {
     Aes128(aes::Aes128),
     Aes192(aes::Aes192),
     Aes256(aes::Aes256),
 }
 
 impl Cipher {
-    fn new(key: &[u8]) -> Result<Cipher, Opened> {
+    pub(super) fn new(key: &[u8]) -> Result<Cipher, Opened> {
         let bad = |_| failed("Its key has a size Perli doesn't know");
         Ok(match key.len() {
             16 => Cipher::Aes128(aes::Aes128::new_from_slice(key).map_err(bad)?),
@@ -115,7 +115,7 @@ impl Cipher {
     }
 
     /// CBC from `start`. Whole blocks only; a ragged end is left as it is.
-    fn chained(&self, data: &[u8], start: &[u8]) -> Vec<u8> {
+    pub(super) fn chained(&self, data: &[u8], start: &[u8]) -> Vec<u8> {
         let mut out = data.to_vec();
         let mut before: [u8; 16] = start.get(..16).and_then(|start| start.try_into().ok()).unwrap_or([0; 16]);
         for block in out.as_chunks_mut::<16>().0 {

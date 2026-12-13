@@ -408,19 +408,85 @@ const SLIDE_PERSIST: u16 = 0x03F3;
 const TEXT_HEADER: u16 = 0x0F9F;
 const TEXT_CHARS: u16 = 0x0FA0;
 const TEXT_BYTES: u16 = 0x0FA8;
+const USER_EDIT: u16 = 0x0FF5;
+const PERSIST_DIRECTORY: u16 = 0x1772;
+const SLIDE: u16 = 0x03EE;
+/// How many saves back a file's list of where things are is followed.
+const MOST_EDITS: usize = 64;
 
-/// A PowerPoint file's slides from its outline: the text each slide's placeholders hold. Text
-/// boxes drawn outside placeholders are left out.
+/// A record's header at `at`: its version and instance, its kind, and where its body starts and
+/// ends.
+fn ppt_record(document: &[u8], at: usize) -> Option<(u16, u16, usize, usize)> {
+    let (head, kind, length) = (u16_at(document, at)?, u16_at(document, at + 2)?, u32_at(document, at + 4)?);
+    let start = at + 8;
+    Some((head, kind, start, start.saturating_add(length as usize).min(document.len())))
+}
+
+/// The texts between `at` and `end`, containers opened, each with whether it is a title. A text
+/// is a title when the header before it says so.
+fn ppt_texts(document: &[u8], mut at: usize, end: usize, title: &mut bool, each: &mut impl FnMut(bool, String)) {
+    while at < end {
+        let Some((head, kind, start, stop)) = ppt_record(document, at) else { return };
+        if head & 0x000F == 0x000F {
+            ppt_texts(document, start, stop, title, each);
+        } else {
+            match kind {
+                TEXT_HEADER => *title = matches!(u32_at(document, start), Some(0 | 6)),
+                TEXT_CHARS | TEXT_BYTES => {
+                    let body = document.get(start..stop).unwrap_or_default();
+                    let text = if kind == TEXT_CHARS {
+                        String::from_utf16_lossy(&body.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect::<Vec<_>>())
+                    } else {
+                        body.iter().map(|&byte| char::from(byte)).collect()
+                    };
+                    each(*title, text);
+                    *title = false;
+                }
+                _ => {}
+            }
+        }
+        at = stop.max(at + 8);
+    }
+}
+
+/// Where each persist id's record starts, from the last save back through the earlier ones; a
+/// later save's place wins.
+fn persist_places(document: &[u8], current: &[u8]) -> std::collections::HashMap<u32, usize> {
+    let mut places = std::collections::HashMap::new();
+    let mut edit = u32_at(current, 16).map(|at| at as usize);
+    let mut seen = Vec::new();
+    while let Some(at) = edit.filter(|at| *at != 0 && !seen.contains(at) && seen.len() < MOST_EDITS) {
+        seen.push(at);
+        let Some((_, USER_EDIT, start, _)) = ppt_record(document, at) else { break };
+        let (Some(last), Some(directory)) = (u32_at(document, start + 8), u32_at(document, start + 12)) else { break };
+        if let Some((_, PERSIST_DIRECTORY, mut at, stop)) = ppt_record(document, directory as usize) {
+            while let Some(entry) = u32_at(document, at).filter(|_| at + 4 <= stop) {
+                let (first, count) = (entry & 0x000F_FFFF, entry >> 20);
+                at += 4;
+                for id in first..first + count {
+                    if let Some(place) = u32_at(document, at) {
+                        places.entry(id).or_insert(place as usize);
+                    }
+                    at += 4;
+                }
+            }
+        }
+        edit = Some(last as usize);
+    }
+    places
+}
+
+/// A PowerPoint file's slides: the words in each slide's outline and its own text boxes.
 fn slides(file: &mut Compound) -> Result<Reading, String> {
     let document = stream(file, "/PowerPoint Document").ok_or("It looks damaged, so its slides can't be read")?;
+    let current = stream_head(file, "/Current User", 64).unwrap_or_default();
     let mut slides: Vec<Slide> = Vec::new();
+    let mut ids: Vec<Option<u32>> = Vec::new();
     // Where each open container ends, and whether it is the slides' outline.
     let mut open: Vec<(usize, bool)> = Vec::new();
     let mut title = false;
     let mut at = 0;
-    while let (Some(head), Some(kind), Some(length)) = (u16_at(&document, at), u16_at(&document, at + 2), u32_at(&document, at + 4)) {
-        let start = at + 8;
-        let end = start.saturating_add(length as usize);
+    while let Some((head, kind, start, end)) = ppt_record(&document, at) {
         while open.last().is_some_and(|(closes, _)| *closes <= at) {
             open.pop();
         }
@@ -430,33 +496,43 @@ fn slides(file: &mut Compound) -> Result<Reading, String> {
             at = start;
             continue;
         }
-        if in_outline {
-            match kind {
-                SLIDE_PERSIST => slides.push(Slide::default()),
-                TEXT_HEADER => title = matches!(u32_at(&document, start), Some(0 | 6)),
-                TEXT_CHARS | TEXT_BYTES => {
-                    let body = document.get(start..end.min(document.len())).unwrap_or_default();
-                    let text = if kind == TEXT_CHARS {
-                        String::from_utf16_lossy(&body.as_chunks::<2>().0.iter().map(|pair| u16::from_le_bytes(*pair)).collect::<Vec<_>>())
-                    } else {
-                        body.iter().map(|&byte| char::from(byte)).collect()
-                    };
-                    if let Some(slide) = slides.last_mut() {
-                        for line in text.split('\r').map(|line| line.replace('\u{0b}', "\n")).filter(|line| !line.trim().is_empty()) {
-                            if title && slide.title.is_empty() {
-                                slide.title = line.trim().to_string();
-                            } else {
-                                slide.lines.push(Line { text: line, depth: 0 });
-                            }
-                        }
-                    }
+        if in_outline && kind == SLIDE_PERSIST {
+            slides.push(Slide::default());
+            ids.push(u32_at(&document, start));
+        } else if in_outline {
+            let mut add = |is_title, text: String| {
+                if let Some(slide) = slides.last_mut() {
+                    add_text(slide, is_title, &text);
                 }
-                _ => {}
-            }
+            };
+            ppt_texts(&document, at, end, &mut title, &mut add);
         }
-        at = end;
+        at = end.max(at + 8);
     }
-    Ok(Reading { doc: Doc::Slides { slides }, note: Some("An old .ppt shows its outline only. PowerPoint shows it as laid out.".into()) })
+    // Text boxes outside the placeholders, and everything in a file LibreOffice saved, sit in
+    // each slide's own drawing.
+    let places = persist_places(&document, &current);
+    for (slide, id) in slides.iter_mut().zip(ids) {
+        let Some(place) = id.and_then(|id| places.get(&id)) else { continue };
+        let Some((head, SLIDE, start, end)) = ppt_record(&document, *place) else { continue };
+        if head & 0x000F != 0x000F {
+            continue;
+        }
+        let mut title = false;
+        ppt_texts(&document, start, end, &mut title, &mut |is_title, text| add_text(slide, is_title, &text));
+    }
+    Ok(Reading { doc: Doc::Slides { slides }, note: Some("An old .ppt shows its words only. PowerPoint shows it as laid out.".into()) })
+}
+
+/// A text's lines on its slide: the first title line becomes the slide's title.
+fn add_text(slide: &mut Slide, title: bool, text: &str) {
+    for line in text.split('\r').map(|line| line.replace('\u{0b}', "\n")).filter(|line| !line.trim().is_empty()) {
+        if title && slide.title.is_empty() {
+            slide.title = line.trim().to_string();
+        } else {
+            slide.lines.push(Line { text: line, depth: 0 });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -486,6 +562,38 @@ mod tests {
         second.extend("llo".encode_utf16().flat_map(u16::to_le_bytes));
         second.extend([2, 0, 0x08, 1, 0, b'O', b'k', 9, 9, 9, 9]);
         assert_eq!(shared_strings(&[&first, &second]), ["Hello", "Ok"]);
+    }
+
+    #[test]
+    fn reads_text_boxes_from_each_slides_own_drawing() {
+        let record = |head: u16, kind: u16, body: &[u8]| [&head.to_le_bytes()[..], &kind.to_le_bytes(), &(body.len() as u32).to_le_bytes(), body].concat();
+        let text = |value: &str| value.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        // The outline holds the title; the slide's own drawing holds a text box.
+        let outline = [record(0, SLIDE_PERSIST, &[&7u32.to_le_bytes()[..], &[0; 16]].concat()), record(0, TEXT_HEADER, &0u32.to_le_bytes()), record(0, TEXT_CHARS, &text("Garden plan"))].concat();
+        let list = record(0x000F, SLIDE_LIST, &outline);
+        let mut document = record(0x000F, 0x03E8, &list);
+        let box_text = [record(0, TEXT_HEADER, &4u32.to_le_bytes()), record(0, TEXT_CHARS, &text("Water the tulips"))].concat();
+        let drawing = record(0x000F, 0x040C, &record(0x000F, 0xF002, &record(0x000F, 0xF004, &record(0x000F, 0xF00D, &box_text))));
+        // An older copy of the slide, which a later save replaced.
+        let stale = document.len();
+        document.extend(record(0x000F, SLIDE, &record(0, TEXT_CHARS, &text("Old words"))));
+        let slide = document.len();
+        document.extend(record(0x000F, SLIDE, &drawing));
+        let directory = document.len();
+        document.extend(record(0, PERSIST_DIRECTORY, &[(7u32 | 1 << 20).to_le_bytes(), (slide as u32).to_le_bytes()].concat()));
+        let older_directory = document.len();
+        document.extend(record(0, PERSIST_DIRECTORY, &[(7u32 | 1 << 20).to_le_bytes(), (stale as u32).to_le_bytes()].concat()));
+        let older_edit = document.len();
+        document.extend(record(0, USER_EDIT, &[0u32.to_le_bytes(), 0u32.to_le_bytes(), 0u32.to_le_bytes(), (older_directory as u32).to_le_bytes()].concat()));
+        let edit = document.len();
+        document.extend(record(0, USER_EDIT, &[0u32.to_le_bytes(), 0u32.to_le_bytes(), (older_edit as u32).to_le_bytes(), (directory as u32).to_le_bytes()].concat()));
+        let current = [&[0u8; 16][..], &(edit as u32).to_le_bytes()].concat();
+        let path = compound(&[("/PowerPoint Document", document), ("/Current User", current)]);
+        let Doc::Slides { slides } = read(&path, Family::Slides).unwrap().doc else { panic!("not slides") };
+        assert_eq!(slides.len(), 1);
+        assert_eq!(slides[0].title, "Garden plan");
+        let lines: Vec<_> = slides[0].lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(lines, ["Water the tulips"], "the latest save's slide, not the one it replaced");
     }
 
     fn compound(streams: &[(&str, Vec<u8>)]) -> std::path::PathBuf {

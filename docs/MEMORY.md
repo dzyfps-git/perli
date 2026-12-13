@@ -18,8 +18,8 @@ the work needs them.
 
 - Plan, next steps, open limits: `docs/PLAN.md`.
 - Product and design rules: `docs/PRINCIPLES.md`. Design system: the "House" artifact.
-- State (2026-12-11): games is #71, waiting for you to merge. Phase 12 part A built. Check set
-  `p`, speed and hand tests wait for the very end.
+- State (2026-12-11): games is #71; Phase 12 A is #72, B is #73, each stacked on the last and
+  waiting for you to merge. Part C is next. Check set `p`, speed and hand tests wait for the end.
 - Mockup of the Games place: https://claude.ai/artifact/5Znb7pkBtDAj2jYiNfCW4A
 
 ## Things learned
@@ -31,3 +31,5 @@ the work needs them.
 - The Windows Rust code type-checks here on Linux: `rustup target add x86_64-pc-windows-msvc`,
   then `cargo clippy --target x86_64-pc-windows-msvc --tests` with `CC_`/`AR_x86_64_pc_windows_msvc`
   pointed at stub scripts that only write empty outputs. Tests still need Windows CI.
+- LibreOffice 24.2 is installed here: it makes real test files (locked .odt, .ppt) through
+  Python `uno`. It can't save Excel 95.

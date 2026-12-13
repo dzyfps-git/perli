@@ -30,6 +30,11 @@ aes = "0.9"
 hmac = "0.13"
 pbkdf2 = "0.13"
 sha1 = "0.11"
+# Already in the tree through the SSH crates. A LibreOffice document under a password is locked
+# with one of them.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+blowfish = "0.10"
 tar = "0.4"
 cab = "0.6"
 # `zip` leaves the backend open. This is the one already in the tree.

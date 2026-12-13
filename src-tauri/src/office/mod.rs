@@ -5,8 +5,11 @@
 
 mod legacy;
 mod locked;
+mod metafile;
+mod sealed;
 mod sheet;
 mod slides;
+mod table;
 mod word;
 
 use std::collections::HashMap;
@@ -150,9 +153,6 @@ pub fn read_for(path: &Path, password: Option<&str>, session: Option<u64>) -> Re
         Err(Opened::Failed(reason)) => return Err(reason),
     };
     let open_document = is_open_document(path);
-    if open_document && package.text("META-INF/manifest.xml").is_some_and(|manifest| manifest.contains("encryption-data")) {
-        return Err("It is under a LibreOffice password, which only LibreOffice opens".into());
-    }
     match family {
         Family::Word if open_document => word::open_document(&mut package),
         Family::Word => word::read(&mut package),
@@ -185,12 +185,20 @@ pub fn picture(path: &Path, entry: &str, edge: u32, session: Option<u64>) -> Res
         Err(Opened::Failed(reason)) => return Err(reason),
     };
     let bytes = package.bytes(entry, MOST_PART_BYTES).ok_or_else(|| format!("{entry} is missing"))?;
-    crate::inside::decode(&bytes, edge.clamp(1, 4096)).map_err(|error| error.message())
+    shown(&bytes, edge)
+}
+
+/// A picture's pixels, an EMF or WMF drawing included.
+fn shown(bytes: &[u8], edge: u32) -> Result<Vec<u8>, String> {
+    let edge = edge.clamp(1, 4096);
+    if metafile::kind(bytes).is_some() {
+        return metafile::draw(bytes, edge);
+    }
+    crate::inside::decode(bytes, edge).map_err(|error| error.message())
 }
 
 /// The small picture Office or LibreOffice saved into the file, for a tile when Windows has
 /// none. Read straight from the file, so a locked one never shows what is under its password.
-/// EMF and WMF pictures are left out, since Perli can't draw them.
 pub fn thumbnail(path: &Path, edge: u32) -> Option<Vec<u8>> {
     family_of(path)?;
     let mut zip = zip::ZipArchive::new(std::io::BufReader::new(File::open(path).ok()?)).ok()?;
@@ -201,13 +209,13 @@ pub fn thumbnail(path: &Path, edge: u32) -> Option<Vec<u8>> {
     }
     let mut bytes = Vec::new();
     entry.take(MOST_THUMBNAIL_BYTES).read_to_end(&mut bytes).ok()?;
-    crate::inside::decode(&bytes, edge.clamp(1, 4096)).ok()
+    shown(&bytes, edge).ok()
 }
 
 fn is_thumbnail(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     (name.starts_with("docprops/thumbnail.") || name.starts_with("thumbnails/thumbnail."))
-        && [".png", ".jpg", ".jpeg", ".gif", ".bmp"].iter().any(|kind| name.ends_with(kind))
+        && [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".emf", ".wmf"].iter().any(|kind| name.ends_with(kind))
 }
 
 /// Lets go of what a preview unlocked, as it closes. An unlock still running for it is dropped
@@ -227,7 +235,14 @@ struct Unlocked {
     session: u64,
     path: PathBuf,
     seen: Option<crate::ops::Seen>,
-    bytes: Arc<Vec<u8>>,
+    held: Held,
+}
+
+/// What an unlock keeps: Office's whole package opened, or LibreOffice's key to its parts.
+#[derive(Clone)]
+enum Held {
+    Package(Arc<Vec<u8>>),
+    Sealed(Arc<sealed::Unlocked>),
 }
 
 struct Kept {
@@ -240,19 +255,19 @@ static UNLOCKED: Mutex<Kept> = Mutex::new(Kept { open: Vec::new(), closed: Vec::
 /// Closed previews remembered; an unlock outlives its preview by seconds, not by this many.
 const MOST_CLOSED: usize = 256;
 
-fn unlocked(path: &Path, session: u64) -> Option<Arc<Vec<u8>>> {
+fn unlocked(path: &Path, session: u64) -> Option<Held> {
     let seen = crate::ops::seen(path);
     let kept = UNLOCKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    kept.open.iter().find(|unlocked| unlocked.session == session && unlocked.path == path && unlocked.seen == seen).map(|unlocked| unlocked.bytes.clone())
+    kept.open.iter().find(|unlocked| unlocked.session == session && unlocked.path == path && unlocked.seen == seen).map(|unlocked| unlocked.held.clone())
 }
 
-fn keep_unlocked(path: &Path, session: u64, bytes: Arc<Vec<u8>>) {
+fn keep_unlocked(path: &Path, session: u64, held: Held) {
     let mut kept = UNLOCKED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if kept.closed.contains(&session) {
         return;
     }
     kept.open.retain(|unlocked| unlocked.session != session);
-    kept.open.push(Unlocked { session, path: path.to_path_buf(), seen: crate::ops::seen(path), bytes });
+    kept.open.push(Unlocked { session, path: path.to_path_buf(), seen: crate::ops::seen(path), held });
     if kept.open.len() > MOST_UNLOCKED {
         kept.open.remove(0);
     }
@@ -272,6 +287,8 @@ pub(crate) enum Opened {
 /// A ZIP of XML parts, as Office since 2007 and LibreOffice write.
 pub(crate) struct Package {
     zip: zip::ZipArchive<Box<dyn Source>>,
+    /// A LibreOffice document's key to its locked parts.
+    sealed: Option<Arc<sealed::Unlocked>>,
 }
 
 /// Where a relationship leads: a part inside, or an address outside.
@@ -283,7 +300,8 @@ pub(crate) struct Target {
 
 impl Package {
     pub(crate) fn open(path: &Path, password: Option<&str>, session: Option<u64>) -> Result<Package, Opened> {
-        if let Some(bytes) = session.and_then(|session| unlocked(path, session)) {
+        let held = session.and_then(|session| unlocked(path, session));
+        if let Some(Held::Package(bytes)) = held {
             return Self::from_bytes(Arc::unwrap_or_clone(bytes));
         }
         let mut file = File::open(path).map_err(|error| Opened::Failed(error.to_string()))?;
@@ -300,25 +318,59 @@ impl Package {
             let bytes = locked::unlock(path, password)?;
             let package = Self::from_bytes(bytes.clone())?;
             if let Some(session) = session {
-                keep_unlocked(path, session, Arc::new(bytes));
+                keep_unlocked(path, session, Held::Package(Arc::new(bytes)));
             }
             return Ok(package);
         }
         file.rewind().map_err(|error| Opened::Failed(error.to_string()))?;
         let source: Box<dyn Source> = Box::new(std::io::BufReader::new(file));
         let zip = zip::ZipArchive::new(source).map_err(|_| Opened::Failed("It isn't a document Perli can read".into()))?;
-        Ok(Package { zip })
+        let mut package = Package { zip, sealed: None };
+        if let Some(Held::Sealed(sealed)) = held {
+            package.sealed = Some(sealed);
+            return Ok(package);
+        }
+        let locks = match package.zip.index_for_name("META-INF/manifest.xml").is_some() {
+            true => package.text("META-INF/manifest.xml").map(|manifest| sealed::locks(&manifest)).transpose().map_err(Opened::Failed)?.unwrap_or_default(),
+            false => HashMap::new(),
+        };
+        if locks.is_empty() {
+            return Ok(package);
+        }
+        let Some(password) = password else { return Err(Opened::Locked) };
+        let whole = locks.contains_key(sealed::WHOLE);
+        let first = if whole { sealed::WHOLE } else if locks.contains_key("content.xml") { "content.xml" } else { locks.keys().min().map_or("", String::as_str) }.to_string();
+        let unlocked = Arc::new(sealed::Unlocked::new(password, locks));
+        // The first part is opened now, so a wrong password says so at once.
+        let opened = unlocked.part(&mut package.zip, &first, MOST_LOCKED_BYTES).ok_or(Opened::Locked)?;
+        let held = if whole {
+            // Since LibreOffice 24.2 the whole package can be one locked part, itself a package.
+            drop(unlocked);
+            let bytes = Arc::unwrap_or_clone(opened);
+            package = Self::from_bytes(bytes.clone())?;
+            Held::Package(Arc::new(bytes))
+        } else {
+            package.sealed = Some(unlocked.clone());
+            Held::Sealed(unlocked)
+        };
+        if let Some(session) = session {
+            keep_unlocked(path, session, held);
+        }
+        Ok(package)
     }
 
     fn from_bytes(bytes: Vec<u8>) -> Result<Package, Opened> {
         let source: Box<dyn Source> = Box::new(Cursor::new(bytes));
         let zip = zip::ZipArchive::new(source).map_err(|_| Opened::Failed("It unlocked, but what is inside isn't a document".into()))?;
-        Ok(Package { zip })
+        Ok(Package { zip, sealed: None })
     }
 
     /// A part's bytes, up to `most`. A part named with a leading slash is found too.
     pub(crate) fn bytes(&mut self, name: &str, most: u64) -> Option<Vec<u8>> {
         let name = name.trim_start_matches('/');
+        if let Some(sealed) = self.sealed.as_ref().filter(|sealed| sealed.has(name)) {
+            return sealed.part(&mut self.zip, name, most).map(Arc::unwrap_or_clone);
+        }
         let entry = self.zip.by_name(name).ok()?;
         if entry.size() > most {
             return None;
@@ -564,22 +616,23 @@ pub(crate) mod tests {
     fn an_unlocked_document_stays_with_its_own_preview() {
         let path = package("session.docx", &[("word/document.xml", b"<w:document/>")]);
         let bytes = Arc::new(std::fs::read(&path).unwrap());
-        keep_unlocked(&path, 901, bytes.clone());
+        keep_unlocked(&path, 901, Held::Package(bytes.clone()));
         assert!(unlocked(&path, 901).is_some());
         assert!(unlocked(&path, 902).is_none(), "another preview needs the password too");
         forget(901);
         assert!(unlocked(&path, 901).is_none());
         // An unlock that ends after its preview closed keeps nothing.
         forget(903);
-        keep_unlocked(&path, 903, bytes);
+        keep_unlocked(&path, 903, Held::Package(bytes));
         assert!(unlocked(&path, 903).is_none());
     }
 
     #[test]
-    fn a_saved_thumbnail_is_found_but_not_a_metafile() {
+    fn a_saved_thumbnail_is_found_a_drawing_too() {
         assert!(is_thumbnail("docProps/thumbnail.jpeg"));
         assert!(is_thumbnail("Thumbnails/thumbnail.png"));
-        assert!(!is_thumbnail("docProps/thumbnail.wmf"));
+        assert!(is_thumbnail("docProps/thumbnail.wmf"));
+        assert!(!is_thumbnail("docProps/thumbnail.txt"));
         assert!(!is_thumbnail("word/media/thumbnail.png"));
         let path = package("plain.docx", &[("word/document.xml", b"<w:document/>")]);
         assert!(thumbnail(&path, 64).is_none());

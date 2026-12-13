@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use super::table::{Merge, Table};
 use super::{attribute, relation, switched_on, walk, Doc, Node, Package, Reading};
 use crate::preview::escape;
 
@@ -30,7 +31,7 @@ struct Paragraph {
 }
 
 /// A run's look: bold, italic, underline, struck through.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Look {
     bold: bool,
     italic: bool,
@@ -123,7 +124,10 @@ pub(super) fn read(package: &mut Package) -> Result<Reading, String> {
     let rels = package.rels("word/document.xml");
     let mut page = Page::default();
     let mut counts = Counts::new();
-    // Paragraphs inside a text box open while their paragraph is still going; they show after it.
+    // Tables being read, a table inside a cell after the one it is in.
+    let mut tables: Vec<Table> = Vec::new();
+    // Paragraphs inside a text box open while their paragraph is still going; they show framed
+    // beside it.
     let mut paragraphs: Vec<Paragraph> = Vec::new();
     let mut boxed = String::new();
     let mut look = Look::default();
@@ -225,29 +229,56 @@ pub(super) fn read(package: &mut Package) -> Result<Reading, String> {
                 if let Some(paragraph) = paragraphs.pop() {
                     let html = paragraph_html(paragraph, &styles, &numbered, &mut counts, &mut page.text);
                     if paragraphs.is_empty() {
-                        page.push(&html);
-                        page.push(&std::mem::take(&mut boxed));
+                        if !boxed.is_empty() {
+                            let framed = format!("<aside class=\"office-box\">{}</aside>", std::mem::take(&mut boxed));
+                            emit(&mut page, &mut tables, &framed);
+                        }
+                        emit(&mut page, &mut tables, &html);
                     } else {
                         boxed.push_str(&html);
                     }
                 }
             }
-            Node::Open("tbl", _) => page.push("<table class=\"office-table\">"),
-            Node::Close("tbl") => page.push("</table>"),
-            Node::Open("tr", _) => page.push("<tr>"),
-            Node::Close("tr") => {
-                page.push("</tr>");
-                page.text.push('\n');
+            Node::Open("tbl", _) => tables.push(Table::default()),
+            Node::Close("tbl") => {
+                if let Some(table) = tables.pop() {
+                    emit(&mut page, &mut tables, &table.html());
+                }
             }
-            Node::Open("tc", _) => page.push("<td>"),
-            Node::Close("tc") => {
-                page.push("</td>");
-                page.text.push('\t');
+            Node::Open("tr", _) => {
+                if let Some(table) = tables.last_mut() {
+                    table.row();
+                }
+            }
+            Node::Close("tr") => page.text.push('\n'),
+            Node::Open("tc", _) => {
+                if let Some(table) = tables.last_mut() {
+                    table.cell();
+                }
+            }
+            Node::Close("tc") => page.text.push('\t'),
+            Node::Open("gridSpan", start) => {
+                if let Some(cell) = tables.last_mut().and_then(Table::current) {
+                    cell.across = attribute(start, "val").and_then(|span| span.parse().ok()).unwrap_or(1).clamp(1, 64);
+                }
+            }
+            Node::Open("vMerge", start) => {
+                if let Some(cell) = tables.last_mut().and_then(Table::current) {
+                    cell.merge = if attribute(start, "val").is_some_and(|value| value == "restart") { Merge::Start } else { Merge::Continue };
+                }
             }
             _ => {}
         }
     });
     Ok(page.done())
+}
+
+/// Puts html where the reading is: in the cell of the table being read, else on the page.
+fn emit(page: &mut Page, tables: &mut [Table], html: &str) {
+    match tables.last_mut().and_then(Table::current) {
+        Some(cell) => cell.html.push_str(html),
+        None => page.push(html),
+    }
 }
 
 /// The page as it grows, and its plain text.
@@ -311,15 +342,126 @@ fn paragraph_html(
     html
 }
 
-/// A LibreOffice text document: headings, paragraphs, lists, tables and pictures. Character
-/// looks live in styles there, so text shows plain.
+/// A LibreOffice style's looks, each said or left to the style it is based on.
+#[derive(Clone, Default)]
+struct OdfStyle {
+    parent: Option<String>,
+    bold: Option<bool>,
+    italic: Option<bool>,
+    underline: Option<bool>,
+    struck: Option<bool>,
+    centered: Option<bool>,
+}
+
+/// The looks of every LibreOffice style, from the common styles and the document's own.
+type OdfStyles = HashMap<String, OdfStyle>;
+
+/// Whether each list style counts with numbers, by its name and depth from 0.
+type OdfLists = HashMap<String, HashMap<u8, bool>>;
+
+fn odf_styles(xml: &str, styles: &mut OdfStyles, lists: &mut OdfLists) {
+    let mut name: Option<String> = None;
+    let mut list: Option<String> = None;
+    walk(xml, |node| match node {
+        Node::Open("style", start) => {
+            name = attribute(start, "name");
+            if let Some(name) = &name {
+                styles.insert(name.clone(), OdfStyle { parent: attribute(start, "parent-style-name"), ..OdfStyle::default() });
+            }
+        }
+        Node::Close("style") => name = None,
+        Node::Open("text-properties", start) => {
+            let Some(style) = name.as_ref().and_then(|name| styles.get_mut(name)) else { return };
+            if let Some(weight) = attribute(start, "font-weight") {
+                style.bold = Some(weight == "bold" || weight.parse::<u32>().is_ok_and(|weight| weight >= 600));
+            }
+            if let Some(slant) = attribute(start, "font-style") {
+                style.italic = Some(slant == "italic" || slant == "oblique");
+            }
+            if let Some(line) = attribute(start, "text-underline-style") {
+                style.underline = Some(line != "none");
+            }
+            if let Some(line) = attribute(start, "text-line-through-style") {
+                style.struck = Some(line != "none");
+            }
+        }
+        Node::Open("paragraph-properties", start) => {
+            let Some(style) = name.as_ref().and_then(|name| styles.get_mut(name)) else { return };
+            if let Some(align) = attribute(start, "text-align") {
+                style.centered = Some(align == "center");
+            }
+        }
+        Node::Open("list-style", start) => list = attribute(start, "name"),
+        Node::Close("list-style") => list = None,
+        Node::Open(kind @ ("list-level-style-number" | "list-level-style-bullet" | "list-level-style-image"), start) => {
+            if let Some(list) = &list {
+                let level = attribute(start, "level").and_then(|level| level.parse::<u8>().ok()).unwrap_or(1).saturating_sub(1);
+                let counts = kind == "list-level-style-number" && attribute(start, "num-format").is_some_and(|format| !format.is_empty());
+                lists.entry(list.clone()).or_default().insert(level, counts);
+            }
+        }
+        _ => {}
+    });
+}
+
+/// A style's looks with what it is based on filled in, over `under`, the looks it sits in.
+fn odf_look(styles: &OdfStyles, name: Option<&str>, under: &Look) -> (Look, bool) {
+    let mut chain = Vec::new();
+    let mut at = name.map(str::to_string);
+    while let Some(style) = at.as_ref().and_then(|name| styles.get(name)) {
+        if chain.len() > 16 {
+            break;
+        }
+        chain.push(style);
+        at = style.parent.clone();
+    }
+    let mut look = Look { bold: under.bold, italic: under.italic, underline: under.underline, struck: under.struck };
+    let mut centered = false;
+    // From the most basic style to the style itself, each says what it changes.
+    for style in chain.iter().rev() {
+        look.bold = style.bold.unwrap_or(look.bold);
+        look.italic = style.italic.unwrap_or(look.italic);
+        look.underline = style.underline.unwrap_or(look.underline);
+        look.struck = style.struck.unwrap_or(look.struck);
+        centered = style.centered.unwrap_or(centered);
+    }
+    (look, centered)
+}
+
+/// A paragraph or heading being read: its tag, its html so far, its looks and its marker.
+struct OdfBlock {
+    tag: String,
+    html: String,
+    looks: Vec<Look>,
+    centered: bool,
+    marker: Option<String>,
+}
+
+/// A list being read: its style and the count at its depth.
+struct OdfList {
+    style: Option<String>,
+    count: u32,
+    /// Whether the next paragraph is an item's first, which gets the marker.
+    fresh: bool,
+}
+
+/// A LibreOffice text document: headings, paragraphs with their looks, numbered and bulleted
+/// lists, links, tables with joined cells, and pictures.
 pub(super) fn open_document(package: &mut Package) -> Result<Reading, String> {
     let xml = package.text("content.xml").ok_or("It has no content part, so it may be damaged")?;
+    let (mut styles, mut lists) = (OdfStyles::new(), OdfLists::new());
+    if let Some(common) = package.text("styles.xml") {
+        odf_styles(&common, &mut styles, &mut lists);
+    }
+    odf_styles(&xml, &mut styles, &mut lists);
     let mut page = Page::default();
-    let mut open: Vec<(String, String)> = Vec::new();
-    let mut depth = 0u8;
+    let mut tables: Vec<Table> = Vec::new();
+    let mut open: Vec<OdfBlock> = Vec::new();
+    let mut listing: Vec<OdfList> = Vec::new();
+    let mut links = 0usize;
     // Footnotes and the like sit inside a paragraph; their text is left out.
     let mut skipping = 0usize;
+    let mut in_body = false;
     walk(&xml, |node| {
         if skipping > 0 {
             match node {
@@ -329,35 +471,86 @@ pub(super) fn open_document(package: &mut Package) -> Result<Reading, String> {
             }
             return;
         }
+        // Style definitions come first and hold no text that shows.
+        if !in_body {
+            in_body = matches!(node, Node::Open("body", _));
+            return;
+        }
         match node {
             Node::Open("note" | "annotation" | "tracked-changes", _) => skipping = 1,
-            Node::Open("h", start) => {
-                let level = attribute(start, "outline-level").and_then(|level| level.parse::<u8>().ok()).unwrap_or(1).clamp(1, 6);
-                open.push((format!("h{level}"), String::new()));
+            Node::Open(tag @ ("h" | "p"), start) => {
+                let name = if tag == "h" {
+                    let level = attribute(start, "outline-level").and_then(|level| level.parse::<u8>().ok()).unwrap_or(1).clamp(1, 6);
+                    format!("h{level}")
+                } else {
+                    "p".into()
+                };
+                let under = open.last().and_then(|block| block.looks.last()).cloned().unwrap_or_default();
+                let (look, centered) = odf_look(&styles, attribute(start, "style-name").as_deref(), &under);
+                // Only an item's first paragraph shows its marker; the rest sit in line with it.
+                let marker = if tag == "p" && !listing.is_empty() {
+                    let depth = (listing.len() - 1) as u8;
+                    let style = listing.iter().rev().find_map(|list| list.style.clone());
+                    let numbers = style.and_then(|style| lists.get(&style)).and_then(|levels| levels.get(&depth)).copied().unwrap_or(false);
+                    listing.last_mut().map(|list| match std::mem::take(&mut list.fresh) {
+                        false => String::new(),
+                        true if numbers => format!("{}.", list.count),
+                        true => "•".into(),
+                    })
+                } else {
+                    None
+                };
+                open.push(OdfBlock { tag: name, html: String::new(), looks: vec![look], centered, marker });
             }
-            Node::Open("p", _) => open.push(("p".into(), String::new())),
+            Node::Open("span", start) => {
+                if let Some(block) = open.last_mut() {
+                    let under = block.looks.last().cloned().unwrap_or_default();
+                    let (look, _) = odf_look(&styles, attribute(start, "style-name").as_deref(), &under);
+                    block.looks.push(look);
+                }
+            }
+            Node::Close("span") => {
+                if let Some(block) = open.last_mut().filter(|block| block.looks.len() > 1) {
+                    block.looks.pop();
+                }
+            }
+            Node::Open("a", start) => {
+                if let Some(block) = open.last_mut() {
+                    let tip = attribute(start, "href").unwrap_or_default();
+                    let tip = tip.strip_prefix('#').map_or(tip.clone(), |anchor| format!("Goes to “{anchor}” in this document"));
+                    block.html.push_str(&format!("<span class=\"office-link\" data-tip=\"{}\">", escape(&tip)));
+                    links += 1;
+                }
+            }
+            Node::Close("a") => {
+                if let Some(block) = open.last_mut().filter(|_| links > 0) {
+                    block.html.push_str("</span>");
+                    links -= 1;
+                }
+            }
             Node::Text(text) => {
-                if let Some((_, html)) = open.last_mut() {
-                    html.push_str(&escape(text));
+                if let Some(block) = open.last_mut() {
+                    let look = block.looks.last().cloned().unwrap_or_default();
+                    block.html.push_str(&look.wrap(text));
                     page.text.push_str(text);
                 }
             }
             Node::Open("s", start) => {
                 let count = attribute(start, "c").and_then(|count| count.parse::<usize>().ok()).unwrap_or(1).min(64);
-                if let Some((_, html)) = open.last_mut() {
-                    html.push_str(&" ".repeat(count));
+                if let Some(block) = open.last_mut() {
+                    block.html.push_str(&" ".repeat(count));
                     page.text.push_str(&" ".repeat(count));
                 }
             }
             Node::Open("tab", _) => {
-                if let Some((_, html)) = open.last_mut() {
-                    html.push_str("<span class=\"office-tab\"></span>");
+                if let Some(block) = open.last_mut() {
+                    block.html.push_str("<span class=\"office-tab\"></span>");
                     page.text.push('\t');
                 }
             }
             Node::Open("line-break", _) => {
-                if let Some((_, html)) = open.last_mut() {
-                    html.push_str("<br>");
+                if let Some(block) = open.last_mut() {
+                    block.html.push_str("<br>");
                     page.text.push('\n');
                 }
             }
@@ -365,42 +558,67 @@ pub(super) fn open_document(package: &mut Package) -> Result<Reading, String> {
                 if let Some(part) = attribute(start, "href").filter(|href| !href.contains(':')) {
                     let html = picture(&part, "Picture");
                     match open.last_mut() {
-                        Some((_, inner)) => inner.push_str(&html),
-                        None => page.push(&html),
+                        Some(block) => block.html.push_str(&html),
+                        None => emit(&mut page, &mut tables, &html),
                     }
                 }
             }
-            Node::Close(tag @ ("h" | "p")) => {
-                if let Some((name, html)) = open.pop() {
-                    let made = if tag == "p" && depth > 0 {
-                        format!("<p class=\"office-item\" style=\"--depth:{}\"><span class=\"office-marker\">•</span>{html}</p>", depth - 1)
-                    } else if html.is_empty() {
-                        "<p class=\"office-gap\"></p>".to_string()
-                    } else {
-                        format!("<{name}>{html}</{name}>")
-                    };
-                    match open.last_mut() {
-                        Some((_, outer)) => outer.push_str(&made),
-                        None => page.push(&made),
-                    }
-                    page.text.push('\n');
+            Node::Close("h" | "p") => {
+                let Some(block) = open.pop() else { return };
+                let centered = if block.centered { " class=\"office-center\"" } else { "" };
+                let made = if let Some(marker) = block.marker {
+                    let depth = listing.len().saturating_sub(1);
+                    format!("<p class=\"office-item\" style=\"--depth:{depth}\"><span class=\"office-marker\">{marker}</span>{}</p>", block.html)
+                } else if block.html.is_empty() {
+                    "<p class=\"office-gap\"></p>".to_string()
+                } else {
+                    format!("<{tag}{centered}>{html}</{tag}>", tag = block.tag, html = block.html)
+                };
+                match open.last_mut() {
+                    Some(outer) => outer.html.push_str(&made),
+                    None => emit(&mut page, &mut tables, &made),
                 }
-            }
-            Node::Open("list", _) => depth = depth.saturating_add(1),
-            Node::Close("list") => depth = depth.saturating_sub(1),
-            Node::Open("table", _) => page.push("<table class=\"office-table\">"),
-            Node::Close("table") => page.push("</table>"),
-            Node::Open("table-row", _) => page.push("<tr>"),
-            Node::Close("table-row") => {
-                page.push("</tr>");
                 page.text.push('\n');
             }
-            Node::Open("table-cell", _) => page.push("<td>"),
-            Node::Close("table-cell") => {
-                page.push("</td>");
-                page.text.push('\t');
+            Node::Open("list", start) => {
+                let continues = attribute(start, "continue-numbering").is_some_and(|on| on == "true");
+                let count = if continues { listing.last().map_or(0, |list| list.count) } else { 0 };
+                listing.push(OdfList { style: attribute(start, "style-name"), count, fresh: false });
             }
-            Node::Open("soft-page-break", _) if open.is_empty() => page.push("<hr class=\"office-page\">"),
+            Node::Close("list") => {
+                listing.pop();
+            }
+            Node::Open("list-item" | "list-header", _) => {
+                if let Some(list) = listing.last_mut() {
+                    list.count += 1;
+                    list.fresh = true;
+                }
+            }
+            Node::Open("table", _) => tables.push(Table::default()),
+            Node::Close("table") => {
+                if let Some(table) = tables.pop() {
+                    emit(&mut page, &mut tables, &table.html());
+                }
+            }
+            Node::Open("table-row", _) => {
+                if let Some(table) = tables.last_mut() {
+                    table.row();
+                }
+            }
+            Node::Close("table-row") => page.text.push('\n'),
+            Node::Open(kind @ ("table-cell" | "covered-table-cell"), start) => {
+                if let Some(table) = tables.last_mut() {
+                    table.cell();
+                    if let Some(cell) = table.current() {
+                        let span = |name: &str| attribute(start, name).and_then(|span| span.parse::<u32>().ok()).unwrap_or(1).clamp(1, 1024);
+                        cell.across = span("number-columns-spanned");
+                        cell.down = span("number-rows-spanned");
+                        cell.covered = kind == "covered-table-cell";
+                    }
+                }
+            }
+            Node::Close("table-cell" | "covered-table-cell") => page.text.push('\t'),
+            Node::Open("soft-page-break", _) if open.is_empty() && tables.is_empty() => page.push("<hr class=\"office-page\">"),
             _ => {}
         }
     });
@@ -465,4 +683,46 @@ mod tests {
         assert!(html.contains(r#"data-picture="Pictures/a.png""#), "{html}");
         assert!(text.contains("Hello  world"), "{text}");
     }
+
+    #[test]
+    fn word_cells_join_and_text_boxes_sit_beside_their_paragraph() {
+    let doc = r#"<w:document xmlns:w="w" xmlns:wps="s" xmlns:mc="m"><w:body>
+<w:tbl><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Top</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:vMerge w:val="restart"/></w:tcPr><w:p><w:r><w:t>Side</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>in</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc><w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>
+<w:p><w:r><w:t>Before</w:t></w:r><w:r><mc:AlternateContent><mc:Choice><w:drawing><wps:txbx><w:txbxContent><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:txbxContent></wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict><w:p><w:r><w:t>Boxed</w:t></w:r></w:p></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:r><w:t> after</w:t></w:r></w:p>
+</w:body></w:document>"#;
+    let path = package("spans.docx", &[("word/document.xml", doc.as_bytes())]);
+    let Doc::Word { html: h, .. } = read(&path, None).unwrap().doc else { panic!("not a word document") };
+    assert!(h.contains(r#"<table class="office-table"><tr><td colspan="2"><p>Top</p></td><td rowspan="2"><p>Side</p></td></tr><tr><td><p>a</p></td><td><p>b</p><table class="office-table"><tr><td><p>in</p></td></tr></table></td></tr></table>"#), "{h}");
+    assert!(h.contains(r#"<aside class="office-box"><p>Boxed</p></aside><p>Before after</p>"#), "{h}");
+    assert_eq!(h.matches("Boxed").count(), 1);
+}
+
+    #[test]
+    fn a_libreoffice_text_keeps_its_looks_numbers_links_and_joined_cells() {
+    let styles = r#"<office:document-styles xmlns:office="o" xmlns:style="s" xmlns:fo="f" xmlns:text="t"><office:styles>
+<style:style style:name="Strong_20_Emphasis" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>
+<text:list-style style:name="Numbering_20_123"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style>
+</office:styles></office:document-styles>"#;
+    let content = r#"<office:document-content xmlns:office="o" xmlns:style="s" xmlns:fo="f" xmlns:text="t" xmlns:table="b" xmlns:xlink="x"><office:automatic-styles>
+<style:style style:name="T1" style:family="text"><style:text-properties fo:font-style="italic" style:text-underline-style="solid"/></style:style>
+<style:style style:name="T2" style:family="text" style:parent-style-name="Strong_20_Emphasis"><style:text-properties style:text-line-through-style="solid"/></style:style>
+<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-weight="700"/></style:style>
+<text:list-style style:name="L1"><text:list-level-style-bullet text:level="1"/></text:list-style>
+</office:automatic-styles><office:body><office:text>
+<text:p text:style-name="P1">Centred</text:p>
+<text:p>a <text:span text:style-name="T1">slanted</text:span> and <text:span text:style-name="T2">struck</text:span> <text:a xlink:href="https://example.com">link</text:a></text:p>
+<text:list text:style-name="Numbering_20_123"><text:list-item><text:p>One</text:p><text:p>more</text:p></text:list-item><text:list-item><text:p>Two</text:p></text:list-item></text:list>
+<text:list text:style-name="L1"><text:list-item><text:p>Dot</text:p></text:list-item></text:list>
+<table:table><table:table-row><table:table-cell table:number-columns-spanned="2"><text:p>Wide</text:p></table:table-cell><table:covered-table-cell/></table:table-row><table:table-row><table:table-cell><text:p>x</text:p></table:table-cell><table:table-cell><text:p>y</text:p></table:table-cell></table:table-row></table:table>
+</office:text></office:body></office:document-content>"#;
+    let path = package("looks.odt", &[("content.xml", content.as_bytes()), ("styles.xml", styles.as_bytes())]);
+    let Doc::Word { html: h, .. } = read(&path, None).unwrap().doc else { panic!("not a text document") };
+    assert!(h.contains(r#"<p class="office-center"><b>Centred</b></p>"#), "{h}");
+    assert!(h.contains(r#"<p>a <i><u>slanted</u></i> and <b><s>struck</s></b> <span class="office-link" data-tip="https://example.com">link</span></p>"#), "{h}");
+    assert!(h.contains(r#"<span class="office-marker">1.</span>One</p><p class="office-item" style="--depth:0"><span class="office-marker"></span>more</p><p class="office-item" style="--depth:0"><span class="office-marker">2.</span>Two"#), "{h}");
+    assert!(h.contains(r#"<span class="office-marker">•</span>Dot"#), "{h}");
+    assert!(h.contains(r#"<table class="office-table"><tr><td colspan="2"><p>Wide</p></td></tr><tr><td><p>x</p></td><td><p>y</p></td></tr></table>"#), "{h}");
+    assert!(!h.contains("Numbering"), "{h}");
+}
 }
