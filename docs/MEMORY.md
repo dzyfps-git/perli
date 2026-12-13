@@ -18,8 +18,8 @@ the work needs them.
 
 - Plan, next steps, open limits: `docs/PLAN.md`.
 - Product and design rules: `docs/PRINCIPLES.md`. Design system: the "House" artifact.
-- State (2026-12-11): games is #71; Phase 12 A is #72, B is #73, each stacked on the last and
-  waiting for you to merge. Part C is next. Check set `p`, speed and hand tests wait for the end.
+- State (2026-12-11): games is #71; Phase 12 A is #72, B is #73, C is #74, each stacked on the
+  last and waiting for you to merge. Then: check set `p`, speed, your hand tests, release 0.8.0.
 - Mockup of the Games place: https://claude.ai/artifact/5Znb7pkBtDAj2jYiNfCW4A
 
 ## Things learned

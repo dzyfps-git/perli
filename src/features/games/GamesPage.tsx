@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show } from "solid-js";
 import { fetchPictureFile, playGame, removeGame, type Game, type Thumb } from "../../api";
 import { formatSize } from "../../ui/format";
+import { Menu, type MenuItem } from "../../ui/Menu";
 import { draw } from "../preview/QuickPreview";
 import {
   busyShare,
@@ -133,6 +134,23 @@ export function GamesPage(props: {
 
   const play = (game: Game) => playGame(game.id).catch(props.report);
 
+  /** A cover's own menu: what the details panel offers, at the pointer. */
+  const [menu, setMenu] = createSignal<{ x: number; y: number; game: Game }>();
+  function menuItems(game: Game): MenuItem[] {
+    return [
+      { label: game.busy?.installing ? "Installing…" : "Play", icon: ICON_PLAY, disabled: !game.playable || !!game.busy?.installing, action: () => void play(game) },
+      { label: "Open install folder", icon: ICON_FOLDER, divider: true, action: () => props.onOpen(game.folder) },
+      ...(game.saves ? [{ label: "Open save folder", icon: ICON_SAVES, action: () => props.onOpen(game.saves!) }] : []),
+      ...(game.shots ? [{ label: "Open screenshots", icon: ICON_SHOTS, action: () => props.onOpen(game.shots!) }] : []),
+      ...(game.saves ? [{ label: "Back up saves…", icon: ICON_BACKUP, action: () => props.onBackup(game) }] : []),
+      ...(game.remove ? [{ label: game.remove, divider: true, action: () => void removeGame(game.id).catch(props.report) }] : []),
+    ];
+  }
+  function openMenu(game: Game, x: number, y: number) {
+    setChosenId(game.id);
+    setMenu({ x, y, game });
+  }
+
   function focusCard(index: number) {
     const game = shown()[index];
     if (!game) return;
@@ -148,6 +166,12 @@ export function GamesPage(props: {
     if (event.key === "Enter" && chosen()?.playable) {
       event.preventDefault();
       void play(chosen()!);
+      return;
+    }
+    if ((event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) && chosen()) {
+      event.preventDefault();
+      const card = wall.querySelector<HTMLElement>(`[data-game="${CSS.escape(chosen()!.id)}"]`)?.getBoundingClientRect();
+      openMenu(chosen()!, card ? card.left + card.width / 2 : 0, card ? card.top + card.height / 2 : 0);
       return;
     }
     const columns = columnsOf(cards.map((card) => card.offsetTop));
@@ -246,6 +270,10 @@ export function GamesPage(props: {
                   style={{ "--at": Math.min(index, MOST_STAGGER) }}
                   onClick={() => setChosenId(game().id)}
                   onDblClick={() => game().playable && !game().busy?.installing && void play(game())}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    openMenu(game(), event.clientX, event.clientY);
+                  }}
                 >
                   <Cover game={game()} />
                   <span class="game-name">{game().name}</span>
@@ -361,6 +389,9 @@ export function GamesPage(props: {
             </div>
           </aside>
         )}
+      </Show>
+      <Show when={menu()} keyed>
+        {(open) => <Menu x={open.x} y={open.y} items={menuItems(open.game)} onClose={() => setMenu(undefined)} />}
       </Show>
     </main>
   );
