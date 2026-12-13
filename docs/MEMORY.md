@@ -9,7 +9,7 @@ the work needs them.
 - No `CLAUDE.md` in the repo. The global one is yours; a project one loads every session and bloats
   it. Notes go here.
 - You test everything by hand once, at the end. Don't stop to wait for hand tests; keep building.
-- You're fine with Claude merging PRs once CI passes.
+- You say when a PR merges; you watch CI yourself.
 - Keep a backup after every phase. A cloud session can't push tags, so the release tag (`v0.x.0`)
   is the backup; `v0.7.0` is `main` before Phase 11.
 - Plain words, short answers.
@@ -18,7 +18,8 @@ the work needs them.
 
 - Plan, next steps, open limits: `docs/PLAN.md`.
 - Product and design rules: `docs/PRINCIPLES.md`. Design system: the "House" artifact.
-- State (2026-12-11): #69 and #70 merged. Part C (games) built; next is check set `p`.
+- State (2026-12-11): games is #71, waiting for you to merge. Phase 12 part A built. Check set
+  `p`, speed and hand tests wait for the very end.
 - Mockup of the Games place: https://claude.ai/artifact/5Znb7pkBtDAj2jYiNfCW4A
 
 ## Things learned

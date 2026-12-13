@@ -256,6 +256,12 @@ impl Run<'_> {
         if to.inner == from.inner || to.inner.starts_with(&format!("{}/", from.inner)) {
             return self.cloud_refused(&shown, "A folder can't go inside itself");
         }
+        if !moving && !from.service.copies_itself(false) {
+            return self.through_here(from, to, name).map(drop);
+        }
+        if moving && !from.service.moves_itself() {
+            return self.move_through_here(from, to, name);
+        }
         let Some(item) = self.attempt(&shown, None, |_| from.item().map_err(failed))? else { return Ok(()) };
         let landing = self.land_in_cloud(to, &to.inner, name, facts_of(&item), None)?;
         let chosen = match landing {
@@ -276,20 +282,58 @@ impl Run<'_> {
             }
             Landing::Name(chosen, _) => chosen,
         };
+        if !moving && chosen != item.name && !from.service.copies_itself(true) {
+            return self.through_here(from, to, &chosen).map(drop);
+        }
         let target = to.shown(&remote::join(&to.inner, &chosen));
+        let mut no_copy = false;
         let done = self.attempt(&shown, None, |_| {
             if moving {
                 from.service.relocate(&from.inner, &item, &to.inner, &chosen)
             } else {
-                from.service.duplicate(&from.inner, &item, &to.inner, &chosen)
+                from.service.duplicate(&from.inner, &item, &to.inner, &chosen).or_else(|message| {
+                    // The service found it can't copy on itself after all: through this PC, below.
+                    no_copy = message == remote::NO_SERVER_COPY;
+                    if no_copy { Ok(()) } else { Err(message) }
+                })
             }
             .map_err(failed)
         })?;
+        if no_copy {
+            return self.through_here(from, to, &chosen).map(drop);
+        }
         if done.is_some() {
             self.done.push(if moving { Done::Moved { from: shown.clone(), to: target } } else { Done::Created { path: target } });
             remote::forget(&[shown]);
         }
         Ok(())
+    }
+
+    /// A copy within a place that can't copy on itself: it comes down to this PC and goes back up.
+    /// True when all of it went.
+    fn through_here(&mut self, from: &At, to: &At, name: &str) -> Flow<bool> {
+        let shown = from.shown(&from.inner);
+        let Some(here) = self.attempt(&shown, None, |_| crate::zipped::real(&shown).map_err(failed))? else { return Ok(false) };
+        let folder = to.inner.clone();
+        self.upload(&here, to, &folder, name, true)
+    }
+
+    /// A move within a place that can't move on itself: a copy through this PC, then the original
+    /// goes, but only when all of it went and nothing in it changed meanwhile.
+    fn move_through_here(&mut self, from: &At, to: &At, name: &str) -> Flow {
+        let shown = from.shown(&from.inner);
+        let Some(item) = self.attempt(&shown, None, |_| from.item().map_err(failed))? else { return Ok(()) };
+        let before = match item.folder.then(|| remote::tree_print(from)).transpose() {
+            Ok(print) => print,
+            Err(message) => return self.cloud_refused(&shown, &message),
+        };
+        if !self.through_here(from, to, name)? {
+            return Ok(());
+        }
+        if before.is_some() && remote::tree_print(from).ok() != before {
+            return self.cloud_refused(&shown, "This changed while it moved, so it stays where it was too");
+        }
+        self.cloud_remove_one(&shown, Removal::Moved)
     }
 
     /// Sends `local`, a file or a folder with all it holds, into `folder` of a place as `name`.

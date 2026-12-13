@@ -30,6 +30,9 @@ use serde::{Deserialize, Serialize};
 
 /// What a transfer stopped by the user fails with.
 pub const STOPPED: &str = "Stopped";
+/// What `duplicate` says when the service found it can't copy on itself after all, so the copy
+/// goes through this PC instead.
+pub const NO_SERVER_COPY: &str = "This place can't copy on itself";
 /// Where every place shows, as a server shows its shares.
 pub const ROOT: &str = r"\\Perli Cloud";
 const PLACES_FILE: &str = "cloud-places.json";
@@ -145,6 +148,16 @@ pub trait Service: Send + Sync {
     fn relocate(&self, path: &str, item: &Item, folder: &str, name: &str) -> Result<(), String>;
     /// A copy made by the service itself, with nothing passing through this PC.
     fn duplicate(&self, path: &str, item: &Item, folder: &str, name: &str) -> Result<(), String>;
+    /// Whether `duplicate` can copy here, under another name when `renamed`. Where it can't, a
+    /// copy within the place comes down to this PC and goes back up.
+    fn copies_itself(&self, _renamed: bool) -> bool {
+        true
+    }
+    /// Whether `relocate` can move into another folder here. Where it can't, a move within the
+    /// place comes down to this PC, goes back up and then leaves where it was.
+    fn moves_itself(&self) -> bool {
+        true
+    }
     /// Whether a delete can be undone.
     fn has_bin(&self) -> bool;
     fn thumbnail(&self, _path: &str, _item: &Item, _edge: u32) -> Result<Option<Vec<u8>>, String> {

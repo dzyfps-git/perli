@@ -13,21 +13,26 @@ in `docs/PRINCIPLES.md`.
 - **Merged into `main` (2026-12-11):** Phase 11 "Places", parts A and B.
   - [#69](https://github.com/dzyfps-git/perli/pull/69) Places A: This PC, WSL, disk images, libraries, phones.
   - [#70](https://github.com/dzyfps-git/perli/pull/70) Places B: SFTP, FTP, FTPS, WebDAV, live changes.
-- **Built, in review:** Phase 11 part C (games). Then check set `p`.
+- **In review:** Phase 11 part C, games ([#71](https://github.com/dzyfps-git/perli/pull/71)).
+- **Being built:** Phase 12 part A, servers and phones. You say when each PR merges.
 
 ## Next, in order
 
 Hand testing happens once, at the very end, so nothing waits on it.
 
-1. **Phase 11 part C: games.** See below. Based on `main`.
-2. **Check set `p`.** The Phase 11 real-app check runs once, at the end of the phase
-   (`scripts/checks/p.mjs` and `p-files.py`). It covers A, B and C. Add it to the table in
-   `scripts/checks/README.md`.
-3. **Phase 12:** the limits of Phases 10, 11 and Office. See below.
-4. **Hand tests, all at once.** The lists are in #69, #70 and each later PR: phones, WSL, disk
-   images, libraries, servers, live changes, games.
-5. **Merge** each PR once CI passes, and **release** from a clean `main` with
-   `npm run release -- "notes"`.
+1. **Phase 12:** the limits of Phases 10, 11 and Office, in three parts. See below.
+   - **A. Servers and phones.** Built.
+   - **B. Office previews.**
+   - **C. Index, sync, Space and the games extras.**
+2. **At the very end, all together:**
+   - **Check set `p`.** The Phase 11 real-app check (`scripts/checks/p.mjs` and `p-files.py`),
+     covering parts A, B and C, added to the table in `scripts/checks/README.md`. Steam's folder
+     comes from the registry, so the fake library needs a way in that never touches the real one.
+   - **Speed:** `npm run bench` against `budgets.json`.
+   - **Hand tests.** The lists are in #69, #70 and each later PR: phones, WSL, disk images,
+     libraries, servers, live changes, games.
+3. **Merge** each PR when you say, and **release** from a clean `main` with
+   `npm run release -- "notes"`. The release tag is the phase's backup.
 
 ## Phase 11 part C: games
 
@@ -112,14 +117,17 @@ Left for later (Phase 12 or after):
 Phase 10 was the fixes for Phases 8 and 9's known limits. Following the same pattern, these are the
 limits still open after Phase 10, Office and Phase 11.
 
-### Places and servers (#69, #70)
+### Places and servers (#69, #70): part A, built
 
-- A phone is opened again for each call, and a folder renamed on the phone shows again only after
-  it is listed again.
-- Search on a phone or server walks folder by folder and stops at 20,000 rows. Over SFTP, `find`
-  would be faster.
-- An upload to a server starts over when it is cut off. Only downloads pick up where they stopped.
-- A copy within one FTP or SFTP server, or within a phone, goes through this PC.
+- Done: a phone stays open between calls (20 s), and ids of what was renamed or deleted on the
+  phone are forgotten when its folder is listed again.
+- Done: SFTP search runs the server's own GNU `find`, and walks folder by folder only where the
+  server runs no commands. FTP and phones still walk, up to 20,000 rows.
+- Done: an SFTP or FTP upload cut off goes on from where it stopped. WebDAV still starts over:
+  chunked uploads differ on each server.
+- Done: a copy within one SFTP server is made by its own `cp`. One within an FTP server, or within
+  a phone that can't copy or move on itself, goes through this PC by itself instead of being
+  refused.
 - Live changes come from listing again every 10 to 30 s, not from each service's change feed (Graph
   delta, Dropbox longpoll, Drive changes). Those need the app registrations (below).
 - Deferred extra: a ripple on rows that changed while the folder was open. The backend first has to
