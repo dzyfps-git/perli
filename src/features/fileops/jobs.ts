@@ -84,6 +84,8 @@ export interface JobCard {
     /** The undo step this job added. */
     step: number | null;
     action?: CardAction;
+    /** Nothing more to read than that it ended, so it shows as one small line. */
+    brief?: boolean;
   };
 }
 
@@ -191,7 +193,7 @@ export function createJobs(views: () => FolderView[], host: JobsHost) {
     // Only the newest delete keeps its card, so pressing Delete again and again stacks nothing.
     if (toast) setCards((list) => list.filter((other) => !(other.recycle && other.ended)));
     const done = toast ? "In the Recycle Bin" : "Done";
-    const ended = { note: event.cancelled ? "Cancelled" : done, done: !event.cancelled, kept, failed, retries: event.retries, step: event.step };
+    const ended = { note: event.cancelled ? "Cancelled" : done, done: !event.cancelled, kept, failed, retries: event.retries, step: event.step, brief: !stays };
     patch(event.id, { shown: true, question: undefined, waiting: undefined, ended });
     // What a move left behind, or what it skipped, stays on screen until the user has seen it.
     if (!stays) setTimeout(() => remove(event.id), toast ? UNDO_TOAST_MS : LINGER_MS);
