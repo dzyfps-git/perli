@@ -37,7 +37,8 @@ Hand testing happens once, at the very end, so nothing waits on it.
      part D (see below).
    - Words in pictures: find screenshots and scans by their text, read on the PC by Windows' own
      OCR. Nothing goes online. Built as part E (see below).
-   - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps).
+   - Share: send a file with Windows' own Share sheet (Nearby Sharing and apps). Built as part F
+     (see below).
 4. **Phase 15: LaTeX preview.** Skipped in the Office phase.
 5. **Phase 16: Accessibility pass ("PR G").** Deferred since Phase 8 (#62). Space, Twins, compare
    and git marks already have screen reader support, but there was never a full pass.
@@ -127,6 +128,15 @@ Built on 2026-12-13:
 - **Copy words in it** in a picture's menu (Picture) copies what it says.
 - Left: the first search over a folder of many pictures is slow, as each is read; later ones
   are quick. Pictures are read only when a search passes them, not ahead of time.
+
+## Phase 14 part F: share
+
+Built on 2026-12-13:
+
+- **Share** in a file's or folder's menu, and as a command for the palette and keys: Windows'
+  own Share sheet over Perli's window, with Nearby Sharing, Phone Link, Mail and any app that
+  takes files. What is inside a ZIP is taken out first, as for Windows' menu.
+- Left: Live cloud changes, the last idea of Phase 14, waits on the app registrations.
 
 ## Phase 11 part C: games
 
