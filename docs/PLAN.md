@@ -41,7 +41,34 @@ Hand testing happens once, at the very end, so nothing waits on it.
 4. **Phase 15: LaTeX preview.** Built, in review. See "Phase 15" below.
 5. **Phase 16: Accessibility pass ("PR G").** Built, in review. See "Phase 16" below.
 
+6. **Phases 17 to 20: Perli in place of File Explorer** (order chosen 2026-12-25). What Perli has
+   and lacks beside [RustyFiles](https://github.com/gelenmedya/rustyfiles) is in the
+   [comparison](https://claude.ai/artifact/BL597V5jMMqnrapWTJQVeJ).
+   - **17, everyday use:** built as parts A and B. See "Phase 17" below.
+   - **18, the look:** one calm glass surface, a sidebar with names, a fixed bar of actions, quiet
+     columns, a details panel with a large picture.
+   - **19, new tools:** converting video, sound, documents and tables; changing ZIP and 7z from
+     inside; search from anywhere; folder rules; sending to another PC.
+   - **20, Open and Save windows** of other apps, off by default and easy to undo.
+   - Left out on purpose: a taskbar, a desktop, an emoji panel and a downloader.
+
 Each phase ends the same way: its check set, speed, hand tests, a release.
+
+## Phase 17: everyday use
+
+Built on 2026-12-25:
+
+- **Part A, copying (#87):** files up to 8 MB are copied up to 8 at a time, when both drives say
+  they have no moving parts. Everything else goes one at a time, as before. One that fails is tried
+  again on its own, which is where it asks.
+- **Part B, staying ready (#88):** the last window closed hides, and the next start brings it back
+  with its tabs. On while Perli is the default file manager, or as the switch in Settings says.
+- **Part B, problems (#88):** `problems.log` in Perli's own folder holds panics, page errors and
+  crashes, with the file each crash happened in. Nothing is sent.
+- Check set `r`.
+- Left: the first start after Windows starts is a full one; a hidden Perli keeps its memory; with
+  each outside folder in a window of its own, each window is a full start; files are copied together
+  within one folder, so a tree of many folders with one file each gains little.
 
 ## Phase 13: Games extras
 
