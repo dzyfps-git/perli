@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installerName, manifest } from "./release.mjs";
+import { installerName, keyId, manifest } from "./release.mjs";
 
 test("latest.json points at the installer the release uploads", () => {
   const latest = manifest({ version: "1.2.3", notes: "Fixes", signature: "sig", date: new Date(0) });
@@ -16,4 +16,11 @@ test("latest.json points at the installer the release uploads", () => {
     },
   });
   assert.equal(installerName("1.2.3"), "Perli_1.2.3_x64-setup.exe");
+});
+
+test("a signature names the key that made it", () => {
+  const encode = (algorithm, id) =>
+    Buffer.from(`untrusted comment: x\n${Buffer.from(algorithm + id + "the rest").toString("base64")}\n`).toString("base64");
+  assert.equal(keyId(encode("Ed", "12345678")), keyId(encode("ED", "12345678")));
+  assert.notEqual(keyId(encode("Ed", "12345678")), keyId(encode("ED", "87654321")));
 });
