@@ -2,7 +2,7 @@
 // back with its tabs, a window opened on one folder goes back to the saved tabs, and the log of
 // problems is written.
 const visible = () => invoke("plugin:window|is_visible", { label: "main" });
-const here = () => js(`Q.here()`);
+const shown = () => js(`Q.here()`);
 const closeWindow = () => js(`document.querySelector('.window-close').click()`);
 const alive = () => app.exitCode === null && app.signalCode === null;
 /** One more start of Perli, as Win+E or another app makes it. Gives how long till the window shows. */
@@ -42,7 +42,7 @@ try {
   await part("rest", async () => {
     await stayReady(true);
     await goTo(join(home, "Kept"));
-    check("at the folder", await here(), "Kept");
+    check("at the folder", await shown(), "Kept");
     await closeWindow();
     check("the window hides", await hidden(), true);
     await sleep(3000);
@@ -50,7 +50,7 @@ try {
     const took = await again();
     note("ms to show again", took);
     check("a start with nothing asked brings it back", took !== undefined, true);
-    check("with its folder", await here(), "Kept");
+    check("with its folder", await shown(), "Kept");
     const more = [];
     for (let round = 0; round < 3; round++) {
       await closeWindow();
@@ -65,11 +65,11 @@ try {
     await closeWindow();
     await hidden();
     note("ms to show a folder", await again(join(home, "Passing")));
-    check("the folder asked for is on show", await waitFor(async () => (await here()) === "Passing"), true);
+    check("the folder asked for is on show", await waitFor(async () => (await shown()) === "Passing"), true);
     await shot("r-folder.png");
     await wkey("w", { ctrlKey: true, code: "KeyW" });
     await sleep(500);
-    check("beside the tab from before", await here(), "Kept");
+    check("beside the tab from before", await shown(), "Kept");
   });
 
   await part("fully", async () => {
@@ -80,12 +80,12 @@ try {
 
   await part("passing", async () => {
     note("ms from nothing", await cold(join(home, "Passing")));
-    check("a start on a folder shows it", await here(), "Passing");
+    check("a start on a folder shows it", await shown(), "Passing");
     await closeWindow();
     check("it hides", await hidden(), true);
     await sleep(800);
     await again();
-    check("and comes back to the saved tabs", await waitFor(async () => (await here()) === "Kept"), true);
+    check("and comes back to the saved tabs", await waitFor(async () => (await shown()) === "Kept"), true);
   });
 
   await part("off", async () => {
