@@ -25,3 +25,5 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run tauri build
+      - run: cargo test --release --manifest-path src-tauri/Cargo.toml copy_speed -- --ignored --nocapture
+        if: always()
