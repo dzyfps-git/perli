@@ -10,9 +10,9 @@ the work needs them.
   it. Notes go here.
 - You test everything by hand once, at the end. Don't stop to wait for hand tests; keep building.
 - Merge each PR yourself once its CI is green, and keep going phase after phase without waiting
-  (2026-12-13). Stop only for what needs you: app registrations, your PC, signing.
+  (2026-12-13). Stop only for what needs you: app registrations, your PC.
 - Keep a backup after every phase. A cloud session can't push tags (auto mode blocks making one
-  through the API too), so the release tag (`v0.x.0`) you make is the backup; `v0.7.0` is `main`
+  through the API too), so the release tag (`v0.x.0`) GitHub makes is the backup; `v0.7.0` is `main`
   before Phase 11.
 - Plain words, short answers.
 
@@ -37,5 +37,11 @@ the work needs them.
 - Checks never see real games: the harness sets `PERLI_GAMES_ROOT` to the run's own folder.
 - Windows CI's two real-clipboard tests used to share one window station (an unnamed one is
   named for the logon) and failed now and then; each now names its own (#82).
+- The signing key was lost in the 2026-12-06 PC reset. A new one (no password) was made on
+  2026-12-17 at `~/.tauri/perli.key` for 0.8.0, so 0.7.0 and older can't update to it. Keep a
+  private backup of that file. GitHub signs releases with a copy, the repository secret
+  `TAURI_SIGNING_PRIVATE_KEY`.
+- To release, merge a PR that raises the version (steps in `docs/PLAN.md`, "Releases").
+  Nothing runs on your PC.
 - LibreOffice 24.2 is installed here: it makes real test files (locked .odt, .ppt) through
   Python `uno`. It can't save Excel 95.

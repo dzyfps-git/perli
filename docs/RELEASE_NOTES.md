@@ -1,0 +1,3 @@
+Alpha. Perli now opens more places: This PC, WSL, libraries, disk images, and SFTP, FTP, FTPS and WebDAV servers. A new Games place shows games from Steam, Epic, GOG, Xbox, the EA app, Ubisoft Connect and Battle.net, and Space can show what they take up. You can open older versions of a file, search the words inside pictures, share through Windows, and preview LaTeX files. Old password-protected .doc and .xls files open, and big sheets show up to 100,000 rows. Keyboard focus, contrast themes and screen readers work better.
+
+This release uses a new update key, so 0.7.0 and older can't update themselves: download and run this installer instead. The installer is not code-signed yet, so Windows SmartScreen may warn: choose More info, then Run anyway.

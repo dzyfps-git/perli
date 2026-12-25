@@ -8,9 +8,10 @@ The principles every feature follows are in `docs/PRINCIPLES.md`.
 
 ## Where things stand
 
-- **Released:** 0.7.0, on 2026-11-26 (the Office phase).
+- **Releasing:** 0.8.0 (Phases 11 to 16, signed with a new key), published by GitHub when its
+  version reaches `main`. Before it, 0.7.0 on 2026-11-26 (the Office phase).
 - **Merged into `main` (2026-12-13):** Phase 11 "Places" (#69, #70, #71) and Phase 12 (#72, #73,
-  #74). Not released yet.
+  #74). Part of 0.8.0.
 - **Wrap-up of Phases 11 and 12:** check set `p` is written (`scripts/checks/p.mjs`). It still has
   to be run on your PC.
 
@@ -23,8 +24,6 @@ Hand testing happens once, at the very end, so nothing waits on it.
    - **Speed:** `npm run bench` against `budgets.json`.
    - **Hand tests.** The lists are in #69 to #74: phones, WSL, disk images, libraries, servers,
      live changes, games, Office files, USB sync.
-   - **Release 0.8.0** from a clean `main` with `npm run release -- "notes"`. Its tag is the
-     backup of Phases 11 and 12.
 2. **Phase 13: Games extras.** Built, in review. Check set `q`, then release. See "Phase 13" below.
 3. **Phase 14: new tools and old limits** (chosen 2026-12-13):
    - More launchers: EA app, Ubisoft Connect, Battle.net. Built as part A (see below).
@@ -348,4 +347,7 @@ limits still open after Phase 10, Office and Phase 11.
   at the end of the phase. See `scripts/checks/README.md`.
 - **Budgets:** `budgets.json` sets the gates for installer size, start time, RAM and scroll.
   `npm run bench` measures them.
-- **Releases** come from a clean `main` with `npm run release -- "notes"`, usually one per phase.
+- **Releases** are built, signed and published by GitHub (`.github/workflows/release.yml`), usually
+  one per phase. In one PR, raise the version in `package.json`, `package-lock.json`,
+  `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` and `src-tauri/tauri.conf.json`, and rewrite
+  `docs/RELEASE_NOTES.md`. Merging it publishes the release.
