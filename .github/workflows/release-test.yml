@@ -1,0 +1,40 @@
+name: Release test (temporary)
+on:
+  push:
+    branches: [release-from-github]
+permissions:
+  contents: read
+jobs:
+  dry-run:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: npm ci
+      - name: Throwaway key, made for this run only
+        run: |
+          npx tauri signer generate --ci -p "" -w "$RUNNER_TEMP/t.key" > /dev/null
+          node -e '
+            const fs = require("fs"), f = "src-tauri/tauri.conf.json", c = JSON.parse(fs.readFileSync(f));
+            c.plugins.updater.pubkey = fs.readFileSync(process.env.RUNNER_TEMP + "/t.key.pub", "utf8").trim();
+            fs.writeFileSync(f, JSON.stringify(c));'
+      - run: |
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/t.key")"
+          npm run release -- --dry-run
+          cat src-tauri/target/release/bundle/nsis/latest.json
+      - name: A key that does not match must fail
+        run: |
+          git checkout src-tauri/tauri.conf.json
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/t.key")"
+          if npm run release -- --dry-run > out.txt 2>&1; then echo "::error::accepted"; exit 1; fi
+          grep "does not match" out.txt
