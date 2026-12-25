@@ -114,6 +114,7 @@ export const KEYS: KeyCommand[] = [
   { id: "palette", label: "Command palette", group: "Perli", keys: ["Ctrl+P"], fixed: true },
   { id: "settings", label: "Settings", group: "Perli", keys: ["Ctrl+,"] },
   { id: "keys", label: "Keyboard shortcuts", group: "Perli", keys: ["F1"] },
+  { id: "closeFully", label: "Close without staying ready", group: "Perli", keys: [] },
 ];
 
 const NAMES: Record<string, string> = {

@@ -130,6 +130,8 @@ export const [newTabPlace, setNewTabPlace] = stored<"next" | "end">("new-tab-pla
 export const [hoverCards, setHoverCards] = stored("hover-cards", saved("hover-cards") !== false);
 /** Where a folder opened from outside Perli goes while Perli runs. */
 export const [openInWindow, setOpenInWindow] = stored("open-in-window", saved("open-in-window") === true);
+/** Whether Perli stays hidden and ready once its last window closes. Null until chosen: it then does while it opens folders for Windows. */
+export const [stayReady, setStayReady] = stored<boolean | null>("stay-ready", typeof saved("stay-ready") === "boolean" ? (saved("stay-ready") as boolean) : null);
 /** How tall list rows are. Roomy rows have a second line under the name. */
 export type Density = "compact" | "cozy" | "roomy";
 export const ROW_HEIGHTS: Record<Density, number> = { compact: 28, cozy: 34, roomy: 46 };
