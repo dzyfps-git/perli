@@ -19,6 +19,7 @@ use windows::Win32::Storage::FileSystem::{
     CopyFile2, CreateDirectoryW, CreateFileW, DeleteFileW, FileTimeToLocalFileTime, FindClose,
     FindExInfoBasic, FindExSearchNameMatch, FindFirstFileExW, FindNextFileW, FlushFileBuffers,
     GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
+    GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
     LocalFileTimeToFileTime, MoveFileExW, RemoveDirectoryW, SetFileAttributesW, SetFileInformationByHandle, SetFileTime,
     BY_HANDLE_FILE_INFORMATION, COPYFILE2_CALLBACK_CHUNK_FINISHED,
     COPYFILE2_CALLBACK_STREAM_FINISHED, COPYFILE2_EXTENDED_PARAMETERS, COPYFILE2_MESSAGE,
@@ -33,7 +34,10 @@ use windows::Win32::Storage::FileSystem::{
     MAXIMUM_REPARSE_DATA_BUFFER_SIZE, MOVE_FILE_FLAGS, OPEN_EXISTING,
     VOLUME_NAME_NT, WIN32_FIND_DATAW,
 };
-use windows::Win32::System::Ioctl::{FSCTL_GET_REPARSE_POINT, FSCTL_SET_REPARSE_POINT};
+use windows::Win32::System::Ioctl::{
+    PropertyStandardQuery, StorageDeviceSeekPenaltyProperty, DEVICE_SEEK_PENALTY_DESCRIPTOR, FSCTL_GET_REPARSE_POINT,
+    FSCTL_SET_REPARSE_POINT, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_PROPERTY_QUERY,
+};
 use windows::Win32::System::RestartManager::{
     RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY,
     RM_PROCESS_INFO,
@@ -716,6 +720,61 @@ pub fn guard(_path: &Path) {}
 #[cfg(test)]
 pub use test_guard::guard;
 
+/// What a thread helping a job may touch: in a test, what the job's own thread may.
+#[derive(Clone)]
+pub struct Guarded(#[cfg(test)] Option<PathBuf>);
+
+impl Guarded {
+    pub fn here() -> Self {
+        Self(
+            #[cfg(test)]
+            test_guard::root(),
+        )
+    }
+
+    pub fn take_on(self) {
+        #[cfg(test)]
+        test_guard::set_root(self.0);
+    }
+}
+
+/// Whether the drive that holds `folder` says it has no moving parts. A network place, and a
+/// drive that doesn't say, count as if they had.
+pub fn seeks_freely(folder: &Path) -> bool {
+    let ask = || -> Result<bool> {
+        let (mut root, mut name) = ([0u16; 1024], [0u16; 64]);
+        unsafe { GetVolumePathNameW(&extended(folder), &mut root) }?;
+        unsafe { GetVolumeNameForVolumeMountPointW(PCWSTR(root.as_ptr()), &mut name) }?;
+        let length = name.iter().position(|&unit| unit == 0).unwrap_or(name.len());
+        let volume = String::from_utf16_lossy(&name[..length]);
+        let volume = HSTRING::from(volume.trim_end_matches('\\'));
+        // Asking for no access is enough for this question, and needs no rights.
+        let opened = unsafe { CreateFileW(&volume, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None) }?;
+        let opened = unsafe { Owned::new(opened) };
+        let query = STORAGE_PROPERTY_QUERY {
+            PropertyId: StorageDeviceSeekPenaltyProperty,
+            QueryType: PropertyStandardQuery,
+            ..Default::default()
+        };
+        let mut answer = DEVICE_SEEK_PENALTY_DESCRIPTOR::default();
+        let mut bytes = 0;
+        unsafe {
+            DeviceIoControl(
+                *opened,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                Some((&raw const query).cast()),
+                size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+                Some((&raw mut answer).cast()),
+                size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32,
+                Some(&mut bytes),
+                None,
+            )
+        }?;
+        Ok(bytes as usize >= size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() && !answer.IncursSeekPenalty)
+    };
+    ask().unwrap_or(false)
+}
+
 /// The folder a path sits in, never empty.
 pub fn parent(path: &Path) -> PathBuf {
     path.parent().unwrap_or(path).to_path_buf()
@@ -752,6 +811,14 @@ pub mod test_guard {
     pub fn temp() -> PathBuf {
         let long = std::env::temp_dir().canonicalize().unwrap();
         PathBuf::from(long.to_string_lossy().trim_start_matches(r"\\?\"))
+    }
+
+    pub fn root() -> Option<PathBuf> {
+        ROOT.with_borrow(Clone::clone)
+    }
+
+    pub fn set_root(root: Option<PathBuf>) {
+        ROOT.set(root);
     }
 
     pub fn enter(root: &Path) {

@@ -1,22 +1,32 @@
 //! Copy and move.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use windows::core::Error;
 use windows::Win32::Foundation::ERROR_FILE_CORRUPT;
 
 use super::sys::{self, Stat};
 use super::tree::Node;
-use super::{names, Answer, Done, Elevated, Facts, Flow, Key, Question, Run};
+use super::{names, Answer, Control, Done, Elevated, Facts, Flow, Key, Question, Run};
 
 const TEMP_PREFIX: &str = "~perli-";
 
 static TEMP_NUMBER: AtomicU64 = AtomicU64::new(0);
+
+/// Files up to this size are copied side by side. Each spends most of its time being opened and
+/// closed, where a bigger one already keeps the drive busy on its own.
+const SMALL: u64 = 8 << 20;
+/// How often the progress moves on while files are copied side by side.
+const TICK: Duration = Duration::from_millis(50);
 
 fn with_tokens(name: &OsStr, tokens: &[(String, String)]) -> OsString {
     match name.to_str() {
@@ -111,6 +121,34 @@ pub(super) enum Plan {
     Skip,
 }
 
+/// One small file on its way, copied beside others.
+struct Errand {
+    source: PathBuf,
+    temp: PathBuf,
+    target: PathBuf,
+}
+
+impl Errand {
+    /// Copies the file and gives it its real name. False leaves nothing behind, for the file to
+    /// be tried again on its own, where a problem can be asked about.
+    fn run(&self, moving: bool, verify: bool, control: &Control, bytes: &AtomicU64) -> bool {
+        let mut seen = 0;
+        let copied = sys::copy_file(&self.source, &self.temp, moving, |so_far| {
+            bytes.fetch_add(so_far.saturating_sub(seen), Ordering::Relaxed);
+            seen = seen.max(so_far);
+            control.proceed()
+        });
+        let landed = copied.is_ok()
+            && (!verify || matches!(sys::same_bytes(&self.source, &self.temp, &|| control.proceed()), Ok(true)))
+            && sys::rename(&self.temp, &self.target).is_ok();
+        if !landed {
+            let _ = sys::delete_file(&self.temp);
+            bytes.fetch_sub(seen, Ordering::Relaxed);
+        }
+        landed
+    }
+}
+
 /// An item a rename could not move because its target is on another drive.
 struct Crossing {
     source: PathBuf,
@@ -193,10 +231,15 @@ impl Run<'_> {
     }
 
     fn copy_nodes(&mut self, nodes: &mut [Node], folder: &Path, identity: &str) -> Flow {
-        for node in nodes {
+        let from_here = |node: &Node| sys::final_path(&sys::parent(&node.path)).is_ok_and(|parent| parent == identity);
+        let (small, rest) = self.pick_small(nodes.iter_mut().map(|node| {
+            let target = folder.join(file_name(&node.path));
+            (node, target)
+        }), |node, target| !from_here(node) && matches!(sys::stat(target), Ok(None)));
+        self.place_small(small, false)?;
+        for (node, _) in rest {
             let name = file_name(&node.path);
-            let same_folder = sys::final_path(&sys::parent(&node.path))
-                .is_ok_and(|parent| parent == identity);
+            let same_folder = from_here(node);
             let plan = if same_folder {
                 Plan::Write(names::copy_of(folder, name, node.stat.is_dir()))
             } else {
@@ -392,13 +435,130 @@ impl Run<'_> {
                 nodes.push((node, plan));
             }
         }
-        let copied = nodes
-            .iter_mut()
-            .try_for_each(|(node, plan)| self.place(node, plan.clone(), true));
+        let copied = self.place_crossing(&mut nodes);
         for (node, _) in &nodes {
             self.settle(node, copied.is_ok());
         }
         copied
+    }
+
+    fn place_crossing(&mut self, nodes: &mut [(Node, Plan)]) -> Flow {
+        let (mut free, mut rest) = (Vec::new(), Vec::new());
+        for (node, plan) in nodes {
+            match plan {
+                Plan::Write(target) => free.push((node, target.clone())),
+                plan => rest.push((node, plan.clone())),
+            }
+        }
+        let (small, others) = self.pick_small(free.into_iter(), |_, _| true);
+        self.place_small(small, true)?;
+        rest.extend(others.into_iter().map(|(node, target)| (node, Plan::Write(target))));
+        rest.into_iter().try_for_each(|(node, plan)| self.place(node, plan, true))
+    }
+
+    /// Splits off the files that can be copied side by side: small ones between two drives with
+    /// no moving parts, each going to a name of its own that is `free`.
+    #[allow(clippy::type_complexity)]
+    fn pick_small<'n>(
+        &mut self,
+        items: impl Iterator<Item = (&'n mut Node, PathBuf)>,
+        free: impl Fn(&Node, &Path) -> bool,
+    ) -> (Vec<(&'n mut Node, PathBuf)>, Vec<(&'n mut Node, PathBuf)>) {
+        let mut names = HashSet::new();
+        items.partition(|(node, target)| {
+            node.stat.is_file()
+                && node.stat.size <= SMALL
+                && self.lanes_between(&sys::parent(&node.path), &sys::parent(target)) > 1
+                && names.insert(target.to_string_lossy().to_lowercase())
+                && free(node, target)
+        })
+    }
+
+    /// How many files to copy at once between two folders. A spinning disk loses more by jumping
+    /// between files than it gains, and so may a drive that doesn't say what it is.
+    fn lanes_between(&mut self, from: &Path, to: &Path) -> usize {
+        if let Some(lanes) = self.host.lanes() {
+            return lanes;
+        }
+        let mut quick = |folder: &Path| match self.quick.get(folder) {
+            Some(quick) => *quick,
+            None => {
+                let quick = sys::seeks_freely(folder);
+                self.quick.insert(folder.to_path_buf(), quick);
+                quick
+            }
+        };
+        if quick(from) && quick(to) {
+            thread::available_parallelism().map_or(1, |cores| cores.get().clamp(2, 8))
+        } else {
+            1
+        }
+    }
+
+    /// Copies small files to free names, several at a time. One that fails is copied again on its
+    /// own by `place`, which asks about the problem as for any other file.
+    fn place_small(&mut self, files: Vec<(&mut Node, PathBuf)>, moving: bool) -> Flow {
+        let Some((first, target)) = files.first() else {
+            return Ok(());
+        };
+        let lanes = self.lanes_between(&sys::parent(&first.path), &sys::parent(target)).min(files.len());
+        if lanes < 2 {
+            return files.into_iter().try_for_each(|(node, target)| self.place(node, Plan::Write(target), moving));
+        }
+        self.check()?;
+        let errands: Vec<Errand> = files
+            .iter()
+            .map(|(node, target)| Errand { source: node.path.clone(), temp: self.temp_beside(target), target: target.clone() })
+            .collect();
+        let verify = self.host.verify_copies();
+        let control = self.control;
+        let (start, copied, next) = (self.progress.bytes, AtomicU64::new(0), AtomicUsize::new(0));
+        let mut landed = vec![false; errands.len()];
+        let guarded = sys::Guarded::here();
+        thread::scope(|scope| {
+            let (sender, results) = mpsc::channel();
+            for _ in 0..lanes {
+                let sender = sender.clone();
+                let (errands, copied, next, guarded) = (&errands, &copied, &next, guarded.clone());
+                scope.spawn(move || {
+                    guarded.take_on();
+                    while control.proceed() {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(errand) = errands.get(index) else { break };
+                        if sender.send((index, errand.run(moving, verify, control, copied))).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            // The last lane to finish drops the last sender, which ends the wait below.
+            drop(sender);
+            loop {
+                match results.recv_timeout(TICK) {
+                    Ok((index, true)) => {
+                        landed[index] = true;
+                        self.progress.items += 1;
+                        self.progress.current = errands[index].source.to_string_lossy().into_owned();
+                    }
+                    Ok((_, false)) | Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                self.progress.bytes = start + copied.load(Ordering::Relaxed);
+                self.host.progress(&self.progress);
+            }
+        });
+        self.progress.bytes = start;
+        let mut again = Vec::new();
+        for ((node, target), landed) in files.into_iter().zip(landed) {
+            if landed {
+                self.progress.bytes += node.bytes;
+                node.landed = Some(target);
+            } else {
+                again.push((node, target));
+            }
+        }
+        self.check()?;
+        again.into_iter().try_for_each(|(node, target)| self.place(node, Plan::Write(target), moving))
     }
 
     /// Stands in for the real location of `folder`, for comparing.
@@ -534,8 +694,18 @@ impl Run<'_> {
 
     fn fill(&mut self, node: &mut Node, target: &Path, moving: bool) -> Flow {
         let fresh = node.fresh;
-        for child in node.children.iter_mut().flatten() {
-            let child_target = target.join(self.filled(file_name(&child.path)));
+        let children: Vec<_> = node
+            .children
+            .iter_mut()
+            .flatten()
+            .map(|child| {
+                let child_target = target.join(self.filled(file_name(&child.path)));
+                (child, child_target)
+            })
+            .collect();
+        let (small, rest) = self.pick_small(children.into_iter(), |_, target| fresh || matches!(sys::stat(target), Ok(None)));
+        self.place_small(small, moving)?;
+        for (child, child_target) in rest {
             let plan = if fresh {
                 Plan::Write(child_target)
             } else {

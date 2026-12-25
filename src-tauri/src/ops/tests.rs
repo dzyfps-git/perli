@@ -105,6 +105,8 @@ pub(super) struct Script {
     during: Option<During>,
     verify: bool,
     kept: Option<PathBuf>,
+    /// How many small files go at once, or 4 when not set.
+    lanes: Option<usize>,
 }
 
 impl Script {
@@ -149,6 +151,10 @@ impl Host for Script {
 
     fn kept_folder(&self) -> Option<PathBuf> {
         self.kept.clone()
+    }
+
+    fn lanes(&self) -> Option<usize> {
+        self.lanes.or(Some(4))
     }
 }
 
@@ -618,6 +624,134 @@ fn cancel_leaves_no_partial_file_and_keeps_the_source() {
     assert!(outcome.done.is_empty());
     assert_eq!(sandbox.names("to"), [""; 0]);
     assert_eq!(fs::metadata(&source).unwrap().len(), 8 * 1024 * 1024);
+}
+
+/// `count` small files in `folder`, each holding its own number.
+fn many(sandbox: &Sandbox, folder: &str, count: usize) {
+    for number in 0..count {
+        sandbox.file(&format!(r"{folder}\{number}.txt"), &number.to_string());
+    }
+}
+
+#[test]
+fn files_copied_side_by_side_each_land_whole_and_undo_as_one() {
+    for verify in [false, true] {
+        let sandbox = Sandbox::new();
+        many(&sandbox, r"from\tree", 60);
+        many(&sandbox, r"from\tree\deep", 20);
+        let target = sandbox.folder("to");
+        let last = Arc::new(Mutex::new(Progress::default()));
+        let seen = last.clone();
+        let during: During = Box::new(move |progress: &Progress| *seen.lock().unwrap() = progress.clone());
+        let script = Script { verify, during: Some(during), ..Script::default() };
+
+        let outcome = run_with(copy(&sandbox.path(r"from\tree"), &target), &script);
+
+        assert_eq!(outcome.done, [Done::Created { path: sandbox.path(r"to\tree") }]);
+        assert_eq!(sandbox.names(r"to\tree").len(), 61, "no part files stay");
+        for number in 0..60 {
+            assert_eq!(read(&sandbox.path(&format!(r"to\tree\{number}.txt"))), number.to_string());
+        }
+        assert_eq!(sandbox.names(r"to\tree\deep").len(), 20);
+        assert_eq!(script.asked(), 0);
+        let last = last.lock().unwrap();
+        assert_eq!((last.items, last.bytes), (last.total_items, last.total_bytes));
+    }
+}
+
+#[test]
+fn a_locked_file_among_many_asks_and_the_rest_land() {
+    let sandbox = Sandbox::new();
+    many(&sandbox, r"from\tree", 30);
+    let target = sandbox.folder("to");
+    let _held = lock(&sandbox.path(r"from\tree\7.txt"));
+    let script = Script::answering(&[Answer::Skip]);
+
+    let outcome = run_with(copy(&sandbox.path(r"from\tree"), &target), &script);
+
+    assert_eq!(script.asked(), 1);
+    assert_eq!(outcome.failed.len(), 1);
+    assert_eq!(outcome.failed[0].source, sandbox.path(r"from\tree\7.txt"));
+    let names = sandbox.names(r"to\tree");
+    assert_eq!(names.len(), 29);
+    assert!(!names.contains(&"7.txt".to_string()));
+}
+
+#[test]
+fn picks_of_one_name_and_names_already_there_still_ask() {
+    let sandbox = Sandbox::new();
+    let sources = vec![
+        sandbox.file(r"one\a.txt", "one"),
+        sandbox.file(r"two\A.txt", "two"),
+        sandbox.file(r"one\b.txt", "b"),
+        sandbox.file(r"one\c.txt", "c"),
+    ];
+    sandbox.file(r"to\c.txt", "there first");
+    let script = Script::always(Answer::KeepBoth);
+
+    let outcome = run_with(Job::Copy { sources, folder: sandbox.path("to") }, &script);
+
+    assert_eq!(outcome.done.len(), 4);
+    assert_eq!(sandbox.names("to").len(), 5);
+    assert_eq!(read(&sandbox.path(r"to\a.txt")), "one");
+    assert_eq!(read(&sandbox.path(r"to\c.txt")), "there first");
+}
+
+#[test]
+fn cancel_among_many_leaves_only_whole_files() {
+    let sandbox = Sandbox::new();
+    many(&sandbox, r"from\tree", 200);
+    let target = sandbox.folder("to");
+    let control = Arc::new(Control::default());
+    let stopper = control.clone();
+    let during: During = Box::new(move |progress: &Progress| {
+        if progress.items >= 5 {
+            stopper.cancel();
+        }
+    });
+    let script = Script { during: Some(during), ..Script::default() };
+
+    let outcome = run(copy(&sandbox.path(r"from\tree"), &target), &script, &control);
+
+    assert!(outcome.cancelled);
+    assert_eq!(outcome.done, [Done::Created { path: sandbox.path(r"to\tree") }]);
+    for name in sandbox.names(r"to\tree") {
+        assert_eq!(read(&sandbox.path(&format!(r"to\tree\{name}"))), name.trim_end_matches(".txt"));
+    }
+}
+
+#[test]
+fn many_files_moved_across_drives_all_go() {
+    let sandbox = Sandbox::new();
+    many(&sandbox, r"from\tree", 40);
+    let target = sandbox.folder("to");
+    test_guard::pretend_other_drive(true);
+    let outcome = run_with(moving(&sandbox.path(r"from\tree"), &target), &Script::default());
+    test_guard::pretend_other_drive(false);
+
+    assert_eq!(outcome.done.len(), 1);
+    assert!(!exists(&sandbox.path(r"from\tree")));
+    assert_eq!(sandbox.names(r"to\tree").len(), 40);
+}
+
+/// Prints how long many small files take one at a time and side by side:
+/// `cargo test --release copy_speed -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn copy_speed() {
+    let sandbox = Sandbox::new();
+    let tree = sandbox.folder("from");
+    for number in 0..5000 {
+        fs::write(tree.join(format!("{number}.bin")), vec![number as u8; 4096]).unwrap();
+    }
+    println!("the drive says it has no moving parts: {}", sys::seeks_freely(&tree));
+    for (round, lanes) in [1, 8, 1, 8, 1, 8].into_iter().enumerate() {
+        let target = sandbox.folder(&format!("to-{round}"));
+        let start = std::time::Instant::now();
+        let outcome = run_with(copy(&tree, &target), &Script { lanes: Some(lanes), ..Script::default() });
+        assert_eq!(outcome.done.len(), 1);
+        println!("5,000 files of 4 KB, {lanes} at a time: {:.2} s", start.elapsed().as_secs_f64());
+    }
 }
 
 #[test]

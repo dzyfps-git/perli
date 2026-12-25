@@ -274,6 +274,11 @@ pub trait Host {
         false
     }
 
+    /// How many small files to copy at once. None goes by the drives.
+    fn lanes(&self) -> Option<usize> {
+        None
+    }
+
     /// Windows is about to ask for admin rights, which covers the screen with UAC.
     fn elevating(&self) {}
 
@@ -390,6 +395,8 @@ struct Run<'a> {
     /// An undo only ever moves things back, so it never deletes for good.
     undoing: bool,
     temp_folders: HashSet<PathBuf>,
+    /// Whether the drive under each folder asked about has no moving parts.
+    quick: HashMap<PathBuf, bool>,
     /// Names taken and names free where this job's picks are going.
     tally: (u64, u64),
     /// Filled in on the names a folder template copies, such as `{date}`. Empty for any other copy.
@@ -415,6 +422,7 @@ impl<'a> Run<'a> {
             elevated: Vec::new(),
             undoing: false,
             temp_folders: HashSet::new(),
+            quick: HashMap::new(),
             tally: (0, 0),
             tokens: Vec::new(),
             staged: Vec::new(),
