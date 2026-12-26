@@ -45,3 +45,6 @@ the work needs them.
   Nothing runs on your PC.
 - LibreOffice 24.2 is installed here: it makes real test files (locked .odt, .ppt) through
   Python `uno`. It can't save Excel 95.
+- A check set can run on GitHub's Windows machine. It runs as administrator, where WebView2 ignores
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so set the debugging port by policy first:
+  `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`, value `perli.exe`.
