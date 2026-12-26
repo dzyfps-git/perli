@@ -8,8 +8,8 @@ The principles every feature follows are in `docs/PRINCIPLES.md`.
 
 ## Where things stand
 
-- **Releasing:** 0.8.0 (Phases 11 to 16, signed with a new key), published by GitHub when its
-  version reaches `main`. Before it, 0.7.0 on 2026-11-26 (the Office phase).
+- **Releasing:** 0.9.0 (Phase 17), published by GitHub when its version reaches `main`. Before it,
+  0.8.0 on 2026-12-25 (Phases 11 to 16, signed with a new key).
 - **Merged into `main` (2026-12-13):** Phase 11 "Places" (#69, #70, #71) and Phase 12 (#72, #73,
   #74). Part of 0.8.0.
 - **Wrap-up of Phases 11 and 12:** check set `p` is written (`scripts/checks/p.mjs`). It still has
@@ -40,8 +40,36 @@ Hand testing happens once, at the very end, so nothing waits on it.
      (see below).
 4. **Phase 15: LaTeX preview.** Built, in review. See "Phase 15" below.
 5. **Phase 16: Accessibility pass ("PR G").** Built, in review. See "Phase 16" below.
+6. **Phases 17 to 20: Perli in place of File Explorer** (order chosen 2026-12-25). What Perli has
+   and lacks beside [RustyFiles](https://github.com/gelenmedya/rustyfiles) is in the
+   [comparison](https://claude.ai/artifact/BL597V5jMMqnrapWTJQVeJ).
+   - **17, everyday use:** built. See "Phase 17" below.
+   - **18, the look:** one calm glass surface, a sidebar with names, a fixed bar of actions, quiet
+     columns, a details panel with a large picture.
+   - **19, new tools:** converting video, sound, documents and tables; changing ZIP and 7z from
+     inside; search from anywhere; folder rules; sending to another PC.
+   - **20, Open and Save windows** of other apps, off by default and easy to undo.
+   - Left out on purpose: a taskbar, a desktop, an emoji panel and a downloader.
 
 Each phase ends the same way: its check set, speed, hand tests, a release.
+
+## Phase 17: everyday use
+
+Built on 2026-12-25:
+
+- **Staying ready (#88):** the last window closed hides, and the next start brings it back
+  with its tabs. On while Perli is the default file manager, or as the switch in Settings says.
+- **Problems (#88):** `problems.log` in Perli's own folder holds panics, page errors and
+  crashes, with the file each crash happened in. Nothing is sent.
+- **Speed**, on GitHub's Windows machine: 60 to 91 ms to show again, 667 to 674 ms from nothing.
+- **Two older bugs fixed:** closing one of several windows now keeps its tabs with the closed
+  windows, and a window left off screen by an unplugged display comes back to the middle.
+- **Tried and dropped (#87):** copying small files side by side. It measured no faster: each copy is
+  renamed from its temp name, and renames in one folder wait for each other. Writing straight to the
+  real name is faster and breaks "Nothing is ever half-written", so copying stays as it was.
+- Check set `r`, passed on GitHub's Windows machine.
+- Left: the first start after Windows starts is a full one; a hidden Perli keeps its memory; with
+  each outside folder in a window of its own, each window is a full start.
 
 ## Phase 13: Games extras
 

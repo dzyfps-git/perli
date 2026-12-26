@@ -9,6 +9,9 @@ export type UpdateDownload = number | null | "done";
 
 /** Waits for the window to settle, so a check never slows the start. */
 const START_DELAY_MS = 5000;
+/** A Perli that stays ready seldom starts, so it looks again when it wakes after this long. */
+const LOOK_AGAIN_MS = 24 * 60 * 60 * 1000;
+let lookedAt = 0;
 
 const [state, setState] = createSignal<UpdateState>("idle");
 const [offer, setOffer] = createSignal<UpdateOffer>();
@@ -31,6 +34,7 @@ export const putOffUpdate = () => setPutOff(offer()?.version ?? "");
 /** A quiet check says nothing when it fails, since being offline is normal. */
 export async function lookForUpdate(quiet = false) {
   if (state() === "checking" || state() === "installing") return;
+  lookedAt = Date.now();
   setState("checking");
   setFailure(undefined);
   try {
@@ -77,4 +81,9 @@ export function downloadText(state: UpdateDownload) {
 export function startUpdates() {
   appVersion().then(setVersion).catch(console.error);
   if (checkOnStart()) setTimeout(() => lookForUpdate(true), START_DELAY_MS);
+}
+
+/** The window shows again after resting. */
+export function wakeUpdates() {
+  if (checkOnStart() && state() !== "ready" && Date.now() - lookedAt > LOOK_AGAIN_MS) void lookForUpdate(true);
 }

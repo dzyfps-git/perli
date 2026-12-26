@@ -3,6 +3,7 @@
 mod clipboard;
 mod compare;
 mod copies;
+mod crash;
 mod default_app;
 mod eject;
 mod explorer;
@@ -37,6 +38,7 @@ mod props;
 mod recent;
 mod registry;
 mod remote;
+mod rest;
 mod search;
 mod session;
 mod share;
@@ -77,8 +79,8 @@ use sizes::Scans;
 use watch::{Watch, Watches};
 
 /// How long the UI gets to answer a close request before the window goes anyway, so a frozen
-/// UI can't keep it open.
-const CLOSE_LIMIT: Duration = Duration::from_secs(1);
+/// UI can't keep it open. Windows closed together take most of a second to see that they were.
+const CLOSE_LIMIT: Duration = Duration::from_secs(2);
 /// How long cancelled jobs get to clean up their partial files before Perli closes anyway.
 const CANCEL_LIMIT: Duration = Duration::from_secs(5);
 const CANCEL_CHECK: Duration = Duration::from_millis(50);
@@ -675,9 +677,9 @@ struct Start {
     /// A tab moved here from another window, with where the window goes, as the UI wrote it.
     moved: Option<String>,
     /// The file this window keeps its tabs in. None for a start on one folder, a detour whose
-    /// tabs must not replace the saved ones.
+    /// tabs must not replace the saved ones, until it rests (see `rest`).
     #[serde(skip)]
-    own: Option<PathBuf>,
+    own: Arc<Mutex<Option<PathBuf>>>,
     /// The window keeps its tabs for the next start.
     keep: bool,
 }
@@ -725,7 +727,7 @@ impl Start {
             new_window: ask.new_window,
             moved,
             keep: own.is_some(),
-            own,
+            own: Arc::new(Mutex::new(own)),
         }
     }
 
@@ -763,7 +765,7 @@ fn asks_waiting(inbox: State<'_, Inbox>) -> Vec<launch::Ask> {
 
 #[tauri::command]
 async fn save_session(text: String, start: State<'_, Start>) -> Result<(), String> {
-    let Some(file) = start.own.clone() else { return Ok(()) };
+    let Some(file) = start.own.lock().unwrap().clone() else { return Ok(()) };
     blocking(move || session::write(&file, &text).map_err(|error| error.to_string())).await
 }
 
@@ -771,14 +773,15 @@ async fn save_session(text: String, start: State<'_, Start>) -> Result<(), Strin
 /// be reopened, unless its tabs went to another window.
 #[tauri::command]
 async fn forget_session(reopenable: bool, start: State<'_, Start>) -> Result<(), String> {
-    let Some(file) = start.own.clone() else { return Ok(()) };
+    let Some(file) = start.own.lock().unwrap().clone() else { return Ok(()) };
     blocking(move || session::forget(&file, reopenable).map_err(|error| error.to_string())).await
 }
 
 /// The windows open when Perli last stopped come back, once the first window shows its own tabs.
+/// With `woken`, it is a window that rested, and brings back the ones closed along with it.
 #[tauri::command]
-async fn restore_windows(start: State<'_, Start>) -> Result<(), String> {
-    if start.new_window || !start.keep {
+async fn restore_windows(woken: bool, start: State<'_, Start>) -> Result<(), String> {
+    if !woken && (start.new_window || !start.keep) {
         return Ok(());
     }
     blocking(|| {
@@ -3140,7 +3143,9 @@ async fn set_default_app(on: bool) -> Result<(), String> {
 
 /// Brings the window to the front for a folder another start handed over.
 #[tauri::command]
-fn come_forward(window: tauri::WebviewWindow) {
+fn come_forward(window: tauri::WebviewWindow, resting: State<'_, rest::Resting>) {
+    rest::wake(&resting);
+    let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
 }
@@ -3219,6 +3224,7 @@ fn main() {
         let _ = default_app::set(false);
         return;
     }
+    crash::install();
     // Everything down to the door runs before any window or web view loads, so a start that
     // only passes a folder on is over in a moment.
     let ask = match launch::Ask::parse(&args).settle() {
@@ -3283,6 +3289,7 @@ fn main() {
         .manage(Views::default())
         .manage(Jobs::loading_history())
         .manage(Closing::default())
+        .manage(rest::Resting::default())
         .manage(Inbox::default())
         .manage(PendingUpdate::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -3313,8 +3320,7 @@ fn main() {
                 sweep_drags(&std::env::temp_dir().join(DRAG_FOLDER), DRAG_KEEP);
             });
             if let Some(door) = door {
-                let asked = app.handle().clone();
-                door.listen(move |ask| deliver(&asked, ask));
+                rest::answer(app.handle(), door);
             }
             watch::start(app.handle().clone());
             if let Some(main) = app.get_webview_window("main") {
@@ -3386,6 +3392,9 @@ fn main() {
             paths_exist,
             start_drag_paths,
             hold_close,
+            rest::rest,
+            crash::note_problem,
+            crash::problem_log,
             cancel_jobs_and_close,
             pause_job,
             resume_job,

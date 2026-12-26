@@ -1,7 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Effect, getCurrentWindow } from "@tauri-apps/api/window";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { archiveCacheSize, clearArchiveCache, createTag, fetchPictureFile, isDefaultApp, listTags, restoreTagged, setDefaultApp, taggedFiles, terminals } from "../../api";
+import { archiveCacheSize, clearArchiveCache, createTag, fetchPictureFile, isDefaultApp, listTags, restoreTagged, setDefaultApp, taggedFiles, terminals, openFile, problemLog } from "../../api";
 import type { Tag, Terminal } from "../../api";
 import { ColorField, Switch } from "../../ui/Controls";
 import { formatSize } from "../../ui/format";
@@ -39,6 +39,8 @@ import {
   setDateForm,
   setHoverCards,
   setOpenInWindow,
+  setStayReady,
+  stayReady,
   setRowDensity,
   setSelectionBar,
   setStatusBar,
@@ -149,6 +151,7 @@ const SECTIONS = [
   { id: "default", label: "Default file manager", icon: "" },
   { id: "backup", label: "Backup", icon: "" },
   { id: "updates", label: "Updates", icon: "" },
+  { id: "problems", label: "Problems", icon: "\uE7BA" },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
@@ -208,6 +211,8 @@ export function Settings(props: {
 }) {
   const [isDefault, setIsDefault] = createSignal(false);
   const [defaultFailure, setDefaultFailure] = createSignal<string>();
+  /** The log of what went wrong, once there is one. */
+  const [problems, setProblems] = createSignal<string>();
   const [backupNote, setBackupNote] = createSignal<string>();
   /** What became of the last palette taken from a picture or a file. */
   const [paletteNote, setPaletteNote] = createSignal<string>();
@@ -275,6 +280,7 @@ export function Settings(props: {
   createEffect(() => {
     if (!props.open) return;
     isDefaultApp().then(setIsDefault).catch(console.error);
+    problemLog().then((path) => setProblems(path ?? undefined)).catch(console.error);
     terminals().then(setFound).catch(console.error);
     archiveCacheSize().then(setCacheSize).catch(console.error);
   });
@@ -993,7 +999,7 @@ export function Settings(props: {
           <section
             class="settings-section"
             data-section="default"
-            data-words="explorer default app windows tab window show in folder"
+            data-words="explorer default app windows tab window show in folder background ready close fast hidden"
           >
             <h3>Default file manager</h3>
             <Switch
@@ -1007,6 +1013,12 @@ export function Settings(props: {
               note="Off, a folder opened from the desktop or another app becomes a tab in the Perli that is running."
               checked={openInWindow()}
               onChange={setOpenInWindow}
+            />
+            <Switch
+              label="Stay ready after closing"
+              note="Closing the last window hides Perli, so Win+E and folders show at once. It keeps some memory while hidden, and music and films stop. On by itself while folders open in Perli."
+              checked={stayReady() ?? isDefault()}
+              onChange={setStayReady}
             />
             <Show when={defaultFailure()}>
               <p class="settings-note" role="alert">
@@ -1082,6 +1094,24 @@ export function Settings(props: {
               <p class="settings-note" role="alert">
                 {updateFailure()}
               </p>
+            </Show>
+          </section>
+
+          <section class="settings-section" data-section="problems" data-words="crash error log report bug broken">
+            <h3>Problems</h3>
+            <p class="settings-note">
+              {problems()
+                ? "When something goes wrong, Perli writes it down in a file on this PC. It can hold names of your files, and Perli never sends it."
+                : "Nothing has gone wrong. If something does, Perli writes it down in a file on this PC and never sends it."}
+            </p>
+            <Show when={problems()} keyed>
+              {(path) => (
+                <div class="settings-chips">
+                  <button class="settings-chip" onClick={() => openFile(path).catch(props.onFailure)}>
+                    Open the log
+                  </button>
+                </div>
+              )}
             </Show>
           </section>
         </div>

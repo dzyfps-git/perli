@@ -22,6 +22,7 @@ import {
   askForTabs,
   comeForward,
   otherWindows,
+  rest,
   sendTab,
   keepOnDevice,
   restoreCold,
@@ -152,6 +153,7 @@ import {
   setShowSystem,
   setTileSize,
   openInWindow,
+  stayReady,
   showHidden,
   columnFiles,
   setColumnFiles,
@@ -212,7 +214,7 @@ import { DOCK_STEP } from "./features/preview/dockWidth";
 import { MiniPlayer } from "./features/preview/MiniPlayer";
 import { CutChip } from "./features/fileops/CutChip";
 import { sweptText } from "./features/fileops/progress";
-import { audio, now } from "./features/preview/nowPlaying";
+import { audio, now, stop as stopSong } from "./features/preview/nowPlaying";
 import { holdBack } from "./features/preview/popOut";
 import type { HandBack } from "./features/mini/handover";
 import { BACKDROPS, SCALES, setBackdrop, setUiScale } from "./features/settings/appearance";
@@ -220,7 +222,7 @@ import { Settings } from "./features/settings/Settings";
 import { HomePage } from "./features/home/HomePage";
 import { GamesPage } from "./features/games/GamesPage";
 import { games as allGames, gamesLauncher, setGamesLauncher, setWantedGame } from "./features/games/gamesState";
-import { putOffUpdate, setUpdateSheet, startUpdates, updateSheet, updateState } from "./features/settings/updates";
+import { putOffUpdate, setUpdateSheet, startUpdates, wakeUpdates, updateSheet, updateState } from "./features/settings/updates";
 import { UpdateSheet } from "./features/settings/UpdateSheet";
 import { BookmarksBar } from "./features/sidebar/BookmarksBar";
 import { holds, placeLabel } from "./features/sidebar/placeLists";
@@ -646,15 +648,67 @@ export function App() {
     confirm: () => leaveSession().catch(console.error).then(cancelJobsAndClose).catch(jobs.report),
   };
 
+  /** The window is hidden with its tabs ready, after the last one closed. */
+  let resting = false;
+  /** This close ends Perli, whatever the setting says. */
+  let closeFully = false;
+  /** Folders asked for so far, which tells whether one came while the window was closing. */
+  let asks = 0;
+
   async function onClose(request: number) {
+    const before = asks;
     // A failed save must not keep the window open.
     const [held] = await Promise.all([holdClose(request), flushSession().catch(console.error)]);
     if (held) {
+      closeFully = false;
       setDeleting(stopJobs);
       return;
     }
-    await leaveSession().catch(console.error);
+    const last = await leaveSession().catch(console.error);
+    if (last && !leftWindow() && !closeFully) {
+      const result = await rest(request, stayReady()).catch(console.error);
+      if (result?.state === "resting") {
+        resting = true;
+        quieten();
+        if (result.session !== null) {
+          const session = parseSession(result.session);
+          if (session) tabs.restore(session);
+          setKeepSession(true);
+          spaces.resume(windowExtras(result.session).workspace).catch(console.error);
+        }
+        // Asked for while it was on its way out.
+        if (asks !== before) forward();
+        return;
+      }
+      // The Perli that rests is the one that comes back, so these tabs are only there to reopen.
+      if (result?.state === "taken" && keepSession()) {
+        setKeepSession(false);
+        await flushSession().catch(console.error);
+        await forgetSession(true).catch(console.error);
+      }
+    }
     await getCurrentWindow().destroy();
+  }
+
+  /** A hidden window makes no sound and comes back to its files, with nothing open over them. */
+  function quieten() {
+    stopSong();
+    setPreviewing(undefined);
+    setMenu(undefined);
+    setPaletteOpen(false);
+    setKeysOpen(false);
+    setSettingsShown(false);
+    for (const player of document.querySelectorAll<HTMLMediaElement>("video, audio")) player.pause();
+  }
+
+  /** Brings the window to the front, out of its rest too. */
+  function forward() {
+    if (resting) {
+      resting = false;
+      refreshPlaces();
+      wakeUpdates();
+    }
+    comeForward().catch(console.error);
   }
 
   /**
@@ -662,18 +716,21 @@ export function App() {
    * unless its tabs went to another window. The last one keeps its tabs for the next start, and a
    * Windows restart, which closes no window, keeps them all. So do windows closed all at once:
    * each hides and looks again a moment later, and one with no other left in sight was among them.
+   * True for the last one.
    */
   async function leaveSession() {
-    if (!keepSession() || (await otherWindows()).length === 0) return;
+    if ((await otherWindows()).length === 0) return true;
+    if (!keepSession()) return false;
     if (!leftWindow()) {
       await getCurrentWindow().hide();
       await new Promise((done) => setTimeout(done, CLOSE_TOGETHER_MS));
-      if ((await otherWindows()).length === 0) return;
+      if ((await otherWindows()).length === 0) return true;
     }
     // Nothing may be written once the file is gone, which would bring it back.
     setKeepSession(false);
     await flushSession();
     await forgetSession(!leftWindow());
+    return false;
   }
 
   // Covers every way to close, including Alt+F4 and the taskbar.
@@ -707,7 +764,12 @@ export function App() {
    * folder already, which is the one opened a moment ago when another app asked to show a file.
    */
   async function openAsked(ask: OpenAsk) {
-    if (!ask.folder) return comeForward();
+    asks += 1;
+    if (!ask.folder) {
+      // As at a start, the windows closed along with this one come back too.
+      if (resting && keepSession()) restoreWindows(true).catch(console.error);
+      return forward();
+    }
     const folder = ask.folder;
     if (openInWindow() && !ask.here) {
       // "Show in folder" asks twice: for the folder, then for the file to select in it. The folder
@@ -731,7 +793,7 @@ export function App() {
       }, WINDOW_WAIT_MS);
       return;
     }
-    comeForward().catch(console.error);
+    forward();
     setSettingsShown(false);
     // This PC, from Win+E or a link, is the home page in a tab of its own.
     if (folder === THIS_PC_PATH) {
@@ -2291,6 +2353,10 @@ export function App() {
     ...numbered("tab", (place) => tabs.activateAt(place - 1)),
     settings: showSettings,
     keys: () => setKeysOpen(true),
+    closeFully: () => {
+      closeFully = true;
+      quietly(getCurrentWindow().close());
+    },
     home: () => homePath && here().open(homePath),
     tabSearch: searchTabs,
     workspaces: askWorkspace,

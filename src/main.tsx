@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
 import { availableMonitors, getCurrentWindow, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
 import { App } from "./App";
-import { startState } from "./api";
+import { noteProblem, startState } from "./api";
 import { saved, stored } from "./features/filelist/prefs";
 import { parseMoved, windowExtras } from "./features/tabs/session";
 import { backOnScreen, onAScreen, screensKey, setOwnPlace, type WindowPlace } from "./ui/windowPlace";
@@ -96,6 +96,13 @@ async function keepPlace() {
   // One more window writes its place down from the start, to come back where it opened.
   if (own) note();
 }
+
+/** What an error says, with where it came from. */
+const told = (error: unknown) => (error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error));
+/** The browser says this when a layout takes one more frame. Nothing is wrong. */
+const HARMLESS = "ResizeObserver loop";
+window.addEventListener("error", (event) => event.message.startsWith(HARMLESS) || void noteProblem(told(event.error ?? event.message)).catch(() => {}));
+window.addEventListener("unhandledrejection", (event) => void noteProblem(told(event.reason)).catch(() => {}));
 
 void keepPlace();
 render(() => <App />, document.getElementById("root")!);

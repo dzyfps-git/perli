@@ -858,6 +858,14 @@ export type SearchScope = "below" | "folder" | "drive" | "drives";
 /** With jobs running, this keeps the window open past the close limit. True if it did. */
 /** `request` is the number `onCloseAsked` gave, so a late answer can't hold a newer request. */
 export const holdClose = (request: number) => invoke<boolean>("hold_close", { request });
+/** What became of a wish to stay hidden and ready: `session` holds the tabs a window opened on one folder goes back to. */
+export type Rest = { state: "resting"; session: string | null } | { state: "taken" } | { state: "no" };
+/** Hides the last window in place of closing it. `wanted` null leaves it to whether Perli opens folders. */
+export const rest = (request: number, wanted: boolean | null) => invoke<Rest>("rest", { request, wanted });
+/** Writes an error of this page in the log of problems, which stays on this PC. */
+export const noteProblem = (text: string) => invoke<void>("note_problem", { text });
+/** Where that log is, or null when nothing ever went wrong. */
+export const problemLog = () => invoke<string | null>("problem_log");
 export const onCloseAsked = (handler: (request: number) => void) =>
   listen<number>("close-asked", (event) => handler(event.payload));
 export const cancelJobsAndClose = () => invoke<void>("cancel_jobs_and_close");
@@ -1371,7 +1379,7 @@ export const openWindow = (folder: string, select: string[], moved?: string) =>
 /** This window's tabs go on closing: kept to reopen, or dropped when they went to another window. */
 export const forgetSession = (reopenable: boolean) => invoke<void>("forget_session", { reopenable });
 /** Opens again every window that was open when Perli last stopped. */
-export const restoreWindows = () => invoke<void>("restore_windows");
+export const restoreWindows = (woken = false) => invoke<void>("restore_windows", { woken });
 /** Opens the window closed last. False when none is kept. */
 export const reopenWindow = () => invoke<boolean>("reopen_window");
 /** Tells the back end which workspace this window shows, for other windows to ask. */
