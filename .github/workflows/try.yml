@@ -1,0 +1,35 @@
+name: Try the built app
+on:
+  push:
+    branches: [measure-copying]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: npm ci
+      - run: npm run tauri build -- --no-bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: src-tauri/target/release/perli.exe
+      - shell: pwsh
+        run: |
+          # This machine runs as administrator, where WebView2 takes its settings from policy only.
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force $k | Out-Null; Set-ItemProperty $k 'perli.exe' '--remote-debugging-port=9452'
+          $env:PERLI_EXE = "$PWD\src-tauri\target\release\perli.exe"
+          node scripts/checks/run.mjs r
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: scripts/checks/shots-r
