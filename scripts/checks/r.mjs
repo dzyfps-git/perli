@@ -15,6 +15,15 @@ const again = async (...args) => {
   }
   return Math.round(performance.now() - begun);
 };
+/** The middle of the window's top edge, where it is dragged from, is on one of the screens. */
+const onScreen = async () => {
+  const at = await invoke("plugin:window|outer_position", { label: "main" });
+  const { width } = await invoke("plugin:window|outer_size", { label: "main" });
+  const middle = at.x + width / 2;
+  return (await invoke("plugin:window|available_monitors")).some(
+    ({ position: p, size: s }) => middle >= p.x && middle < p.x + s.width && at.y >= p.y - 10 && at.y < p.y + s.height,
+  );
+};
 const hidden = () => waitFor(async () => !(await visible()), 4000);
 /** From nothing to a window on screen, over a fresh connection. */
 const cold = async (...args) => {
@@ -51,6 +60,7 @@ try {
     note("ms to show again", took);
     check("a start with nothing asked brings it back", took !== undefined, true);
     check("with its folder", await shown(), "Kept");
+    check("where it can be seen", await waitFor(onScreen, 3000), true);
     const more = [];
     for (let round = 0; round < 3; round++) {
       await closeWindow();
